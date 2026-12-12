@@ -1,28 +1,40 @@
 # After the flash: from card to paired Pi
 
-Assumes docs/flash-card-grok-instructions.md completed, including the
-zero-touch additions and Federico's muse-token.txt on the card.
+Assumes the card was written with mac/flash-musepi.sh (or updated with
+mac/update-card.sh) and Federico's muse-token.txt is on it. The 3.5 inch
+display driver is already in config.txt, so the display is used from the
+very first boot. HDMI is not needed.
 
 ## 1. First boot (Federico, physical)
 
-- Card into the Pi. The 3.5 inch SPI display stays OFF the Pi: its driver
-  does not exist yet and first boots are on HDMI.
-- HDMI to a monitor or TV, official 5V/2.5A power supply, power on.
-- The Pi boots to the desktop, joins `Fefo & Nella`, and cloud-init runs
-  the zero-touch setup (several minutes; log at /var/log/muse-pi-setup.log
-  if anyone ever needs it). It may reboot once. The Stage kiosk comes up
-  fullscreen in Chromium.
-- The pairing service opens a 10 minute pairing window on this boot.
+- Pi powered off: plug the 3.5 inch display (LCDwiki MPI3501) onto the GPIO
+  header. Card in. Official 5V/2.5A supply (the display adds load), power on.
+- Early in the boot, cloud-init's bootcmd runs pi/muse-early.sh, which
+  installs the Muse screen. The desktop logs in as fefo by itself and the
+  3.5 inch display shows **"Setting up your Muse Pi"** with six steps:
+  Internet, System update, Web browser, Muse Gadgets SDK, Muse Stage,
+  Pairing. The footer shows the step time and the Pi's IP address.
+- Web browser (Chromium) is the long step on a Pi 3 B+. Nothing to touch.
+- If it stays on "Internet" and says to check the WiFi: the WiFi name or
+  password is wrong, or 5 GHz is not reachable. An Ethernet cable to the
+  router also works (the card configures eth0 too).
+- Logs, if anyone needs them: /var/log/muse-pi-setup.log,
+  /var/log/muse-pair.log, status in /var/lib/muse-pi/status.json.
 
 ## 2. Pairing (Federico, phone)
 
-- First, sanity check: in the Muse app, look for Settings > Devices.
-  Muse Gadgets has not officially launched in Latin America; if that
-  menu does not exist, stop and report it. Nothing else proceeds.
-- Settings > Devices > turn on Developer mode > Add Device > select
-  `MuseGadgetXXXXXX` > accept the community device warning.
-- If the window expired (10 minutes), power the Pi off and on. The
-  pairing service opens a fresh window on every boot until paired.
+- The screen switches to **"Pair with your Muse"** with the exact device
+  name, `MuseGadgetXXXXXX`, and the time left in the pairing window.
+- In the Muse app: Settings > Devices. If that menu does not exist (Muse
+  Gadgets has not officially launched in Latin America), stop and report
+  it. Nothing else proceeds.
+- Settings > Devices > Developer mode: allow community devices > Add
+  Device > choose the name on the screen > accept the community device
+  warning > pick the WiFi network when asked.
+- Windows reopen by themselves every 10 minutes until paired
+  (muse-pair-loop). No power cycling needed.
+- The screen shows **"Paired with your Muse"**, then the Muse Stage (the
+  clock) takes over. On every later boot the Pi goes straight to the Stage.
 
 ## 3. Verification (the agent, from chat)
 
@@ -30,25 +42,28 @@ Once paired, Federico's Muse can reach the Pi as a gadget. Verify both
 directions before declaring success:
 
 - Muse to Pi: run the built-in health check (uptime, load, memory,
-  disk, temperature), read a file, run a harmless command.
-- Pi to Muse: on the Pi, `musegadget chat` (fullscreen terminal chat)
-  and `musegadget send-user-msg "hello"` both reach Muse with no
-  credentials of their own. If Federico has to type these once for the
-  test, that is a test, not part of the routine: day to day he should
-  not need the Pi's terminal at all.
-- Stage: ask Muse to push content with display.show (a big text, then
-  a timer) and confirm it appears on the HDMI screen.
+  disk, temperature), read a file, run a harmless command (`hostname`
+  must return muse-pi).
+- Pi to Muse: `musegadget send-user-msg "hello"` reaches Muse with no
+  credentials of its own. If Federico has to type it once for the test,
+  that is a test, not part of the routine.
+- Stage: ask Muse to push content with display.show (a big text, then a
+  timer) and confirm it appears on the 3.5 inch display.
+- Display: confirm the picture is the right way up and that a tap lands
+  where the finger is. Wrong way up: in /boot/firmware/config.txt change
+  `rotate=90,invy` to `rotate=270,invx` and reboot. Touch mirrored on one
+  axis only: toggle `invy` (or `invx`). Done remotely over SSH.
 
-## 4. The 3.5 inch display (blocked on identification)
+## 4. If something is off
 
-- Needed first: a photo of the back of Federico's display. The exact
-  model decides the driver; the wrong driver kills video output, so this
-  step never gets guessed.
-- With the model identified from its official source: install the driver
-  (remotely, via the gadget connection or SSH), reboot and confirm the
-  desktop on HDMI still works, then power off, attach the display, power
-  on, and confirm the Stage shows on the 3.5 inch screen. The Stage is
-  already a kiosk, so nothing else changes.
+- Screen white or black, but the Pi is on the network (`muse-pi.local`
+  answers): the setup still runs and pairing still works (the name also
+  appears in the Muse app's Add Device list). Fix the display remotely.
+- Back to an HDMI desktop for debugging: delete the `dtoverlay=piscreen`
+  line in config.txt and uncomment `dtoverlay=vc4-kms-v3d`.
+- "Setup needs a hand" on the screen: the message says what failed (no
+  token, token rejected, SDK install failed). The Pi stays reachable over
+  SSH, so it gets fixed remotely; Federico does not type on the Pi.
 
 ## 5. Later, optional, in this order
 

@@ -1,9 +1,15 @@
-# Muse Pi zero-touch: APPEND these lines to the END of the existing user-data
-# file on the boot partition. Do NOT replace the file: the lines Imager/Grok
-# already wrote there (hostname, user, WiFi in network-config, SSH) must stay.
-# If a top-level "runcmd:" key already exists in user-data, merge these list
-# items into it instead of adding a second runcmd key.
+# Muse Pi zero-touch: MERGE these keys into the card's existing user-data (on
+# the boot partition). Do NOT replace the file: hostname, user, SSH and the
+# rest stay. If user-data already has a top-level runcmd: (Imager writes one
+# that enables ssh), append these runcmd items to that list instead of adding
+# a second runcmd key; same for bootcmd. mac/update-card.sh does this merge.
+#
+# bootcmd runs early on first boot, before the desktop starts: it installs the
+# Muse screen so the first login already shows setup progress and pairing.
+# runcmd runs at the end of first boot (network up): the full setup.
+bootcmd:
+  - [ cloud-init-per, once, muse-early, bash, /boot/firmware/muse-stage/muse-early.sh ]
 runcmd:
-  - mkdir -p /opt/muse-pi-setup /opt/muse-stage
-  - for d in /boot/firmware /boot; do if [ -d "$d/muse-stage" ]; then cp "$d/muse-stage/setup-muse-pi.sh" /opt/muse-pi-setup/; cp "$d/muse-stage/stage.html" /opt/muse-pi-setup/; cp "$d/muse-stage/display-show" /opt/muse-pi-setup/; fi; done
+  - mkdir -p /opt/muse-pi-setup
+  - cp -r /boot/firmware/muse-stage/. /opt/muse-pi-setup/
   - bash /opt/muse-pi-setup/setup-muse-pi.sh

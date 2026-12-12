@@ -46,6 +46,23 @@ README on GitHub, 2026-12-11)
 - Pairing opens a 10 minute window; `sudo musegadget pair` reopens it.
   Pairing state lives in /var/lib/musegadget (identity.json,
   pairing.json); the SDK token also lives there after install.
+- Read from the SDK source on 2026-12-12 (linux/install.sh, pair.py,
+  identity.py, cli.py, docs/raspberry-pi-2-headless.md):
+  - The BLE name is `MuseGadget` + the last 6 hex digits of the MAC stored
+    in identity.json, uppercase. `musegadget info` prints it as
+    `BLE name:  MuseGadgetXXXXXX`.
+  - Run as root with no sudo user (cloud-init), install.sh refuses to
+    guess the account and stops: "choose the account your Muse's commands
+    run as with --run-as USER". So the setup passes `--run-as fefo`.
+    Muse's commands (display.show included) then run as fefo.
+  - SDK tokens match `mgst_` + 43 characters: 48 bytes.
+  - The installer installs and starts musegadget.service, then runs
+    `musegadget pair`: pairing while the service runs is the SDK's flow.
+  - App flow per the SDK notes: Settings > Devices > Developer mode (allow
+    community devices) > Add Device > MuseGadgetXXXXXX > accept the
+    community device warning > pick the WiFi network when asked.
+  - The SDK's own Trixie armhf notes add git, build-essential and
+    python3-dev (websockets may have no wheel for armhf).
 - The Linux SDK has NO avatar UI. The word "avatar" does not appear in
   its README; its chat is text lines. The animated avatar is an ESP32
   firmware feature (LVGL full UI: animated avatar, push-to-talk chat,
@@ -60,12 +77,74 @@ README on GitHub, 2026-12-11)
   5 GHz WiFi), and using a headset mic drops to low-quality HSP/HFP.
 - Federico's Pi power concern: use the official 5V/2.5A supply; a 3.5
   inch display raises undervoltage risk.
-- The 3.5 inch display: model UNKNOWN. Drivers for these GPIO/SPI panels
-  are model-specific. Waiting on a photo of its back since 2026-12-11.
+- The 3.5 inch display: identified 2026-12-12, see its own section below.
 - No finished, packaged Pi-only Charm-like device was found in community
   searches on 2026-12-11. All polished examples (for example MuseBoard)
   are ESP32. The Pi pieces exist but are unpackaged, which is what this
   repo packages.
+
+## The 3.5 inch display (identified 2026-12-12)
+
+- Photo of the back (2026-12-12): "3.5inch RPi Display", "480X320 Pixel",
+  "XPT2046 Touch Controller", CE/RoHS, 26-pin header, four logic chips.
+- Official page: lcdwiki.com/3.5inch_RPi_Display, model **MPI3501**:
+  driver IC ILI9486, touch XPT2046 (resistive), SPI (max 32 MHz), 320x480.
+  Pins: TP_IRQ pin 11 (GPIO17), LCD_RS pin 18 (GPIO24), RST pin 22
+  (GPIO25), LCD_CS pin 24 (CE0), TP_CS pin 26 (CE1), SPI0. The vendor's only
+  install method is goodtft LCD-show (`LCD35-show`, X11 + fbtft, overlay
+  `tft35a:rotate=90`). Not usable on Trixie's Wayland desktop.
+- Driver chosen: the kernel's own `piscreen` overlay (shipped in the image;
+  source raspberrypi/linux rpi-6.18.y, piscreen-overlay.dts). Same pins:
+  ILI9486 on CE0, DC GPIO24, reset GPIO25, ADS7846-compatible touch on CE1
+  with IRQ GPIO17 (it also drives GPIO22 for a backlight this board does
+  not wire; harmless). Its `drm` parameter switches the panel to the KMS
+  ili9486 driver with `compatible = "waveshare,rpi-lcd-35"`, the Waveshare
+  3.5 (A) design this board copies.
+- config.txt (pi/config-display.txt): `dtoverlay=piscreen,drm,rotate=90,invy`
+  under [all], and `dtoverlay=vc4-kms-v3d` commented out.
+  - Real-world report: forum-raspberrypi.de thread 55290 (May 2026),
+    Raspberry Pi OS Trixie on a Pi 3: with `dtoverlay=piscreen,drm` (and
+    vc4-kms-v3d commented out) the desktop shows at the right size on the
+    Wayland session; no mouse cursor there (irrelevant for a touch kiosk).
+    At the default rotate=270 touch needed `invx`.
+  - rotate=90 is the vendor default orientation. Touch for it derived from
+    the vendor's own files: tft35a overlay sets no touch axis properties,
+    and LCD-show's 99-calibration.conf-35-90 is SwapAxes 1 with x
+    3936..227, y 268..3880. In kernel terms: swapped x/y (the piscreen
+    default) + inverted raw y = `invy`. The same math for 270 gives `invx`,
+    matching the forum report. Edge calibration goes in a libinput matrix
+    (udev rule from pi/muse-early.sh): 1.1041 0 -0.0429 0 1.1337 -0.0742.
+  - The KMS ili9486 driver and the old fbtft fb_ili9486 use the same panel
+    address modes for 90 and 270, so the vendor orientation carries over.
+  - Not yet confirmed on Federico's hardware: orientation and touch
+    direction. If upside down: `rotate=270,invx`.
+- Waveshare's own "3.5inch RPi LCD (A) Manual Configuration" page is an X11
+  + fbdev recipe with a downloaded waveshare35a.dtbo: not used.
+
+## First boot on Trixie: verified from the 2026-12-12 image
+
+Read from the image's root filesystem (debugfs) on 2026-12-12:
+
+- cloud-init's early stage (bootcmd, write_files, users_groups) runs in
+  cloud-init-network.service, ordered Before=systemd-user-sessions.service.
+  lightdm starts After=systemd-user-sessions.service. cloud-final (runcmd)
+  runs After=multi-user.target, so the desktop is already up when runcmd
+  starts. Anything that must appear on the first login goes in bootcmd.
+- lightdm autologins `rpi-first-boot-wizard` in the image. cloud-init's
+  raspberry-pi-os distro renames that first user through
+  /usr/lib/userconf-pi/userconf, whose cancel-rename sets desktop
+  autologin (B4) because /var/lib/userconf-pi/autologin exists. So the
+  first login is fefo, automatically.
+- /etc/xdg/labwc/autostart runs lxsession-xdg-autostart, so a system-wide
+  /etc/xdg/autostart entry starts on login. /usr/bin/lwrespawn re-runs a
+  command whenever it exits, while labwc lives.
+- Chromium and Firefox are not preinstalled (release notes 2026-11-30). The
+  image does ship python3-gi + GTK 3, labwc, lightdm, cloud-init, zenity.
+- Raspberry Pi Imager's OS list gives this image `init_format:
+  cloudinit-rpi`; Imager writes user-data, network-config, meta-data
+  (`instance-id`) and appends `cfg80211.ieee80211_regdom=XX ds=nocloud;i=ID`
+  to cmdline.txt (rpi-imager src/customization_generator.cpp,
+  downloadthread.cpp). mac/flash-musepi.sh writes exactly that.
 
 ## Muse Stage: what it is and why
 
@@ -134,6 +213,25 @@ page with content types and a priority model:
   them and they can be edited on the boot partition after writing).
   Source: Raspberry Pi's own cloud-init announcement. The zero-touch
   setup depends on this; on Bookworm images it would not work as written.
+- 2026-12-12 (Claude Code on Federico's Mac): the card turned out to be
+  already written with the 2026-12-11 image but never customized (stock
+  cloud-init templates, no muse-stage folder, never booted). Federico asked
+  for a clean reflash. The 2026-12-12 release ("routine package updates")
+  had just replaced it as raspios_armhf_latest, so that is what was
+  written: official SHA256 of the .xz and of the extracted image checked,
+  written with dd, read back (partition table region and Linux partition
+  byte for byte, all 450 boot files by checksum), settings applied in
+  Imager's cloudinit-rpi format. Federico typed the Pi and WiFi passwords
+  and his admin password himself; the token file he created with pbpaste.
+  Gotcha: a script with password prompts run via `!` inside Claude Code
+  has no keyboard (/dev/tty) and loops; run it in the Terminal app.
+- 2026-12-12, same day, before the first boot: display identified, and the
+  card updated with mac/update-card.sh (display driver, Muse screen,
+  bootcmd, fixed setup). Bugs found and fixed in the original setup:
+  missing `--run-as` (the SDK would not have installed and the token
+  would have been deleted anyway), pairing service only enabled for the
+  next boot, kiosk autostart written after the desktop had started, and
+  content.json owned by root while display.show runs as fefo.
 
 ## Decisions already made (do not reopen silently)
 
@@ -148,18 +246,25 @@ page with content types and a priority model:
 - Zero-touch over manual: Federico does token file, card in, power, and
   one pairing tap. Everything else is automated or done by an agent
   remotely.
-- Voice and wake word last. Display driver only after identification.
+- Voice and wake word last. Display driver only after identification
+  (done 2026-12-12: MPI3501, piscreen drm overlay).
+- Display first: the first boot runs with the 3.5 inch display attached and
+  shows setup progress and pairing there. HDMI is not needed (Federico,
+  2026-12-12).
+- Never the vendor's LCD-show scripts on this Pi.
 - The official Muse Charm stays not bought (closed 2026-12-08) unless
   Federico reopens it.
 
 ## Open items
 
-1. Flash the card per docs/flash-card-grok-instructions.md (not yet
-   confirmed done as of 2026-12-12).
-2. Photo of the back of the 3.5 inch display (blocking the driver).
-3. Settings > Devices check in Federico's Muse app (blocking pairing
+1. First boot on the real hardware: watch progress and pairing on the 3.5
+   inch display; then confirm orientation and touch direction (fixes are
+   one-word config.txt changes, done remotely).
+2. Settings > Devices check in Federico's Muse app (blocking pairing
    and, practically, the ESP32 purchase).
+3. After pairing: verify both directions (docs/after-flash.md).
 4. ESP32 purchase decision (TiendaMia vs Mercado Libre).
 5. Port the preview Stage's remaining content types (QR, checklist,
-   chart, meeting card, interrupt logic) into pi/stage.html.
+   chart, meeting card, interrupt logic) into pi/stage.html, sized for
+   480x320.
 6. Optional later: voice extra and wake word; 4G modem/HAT.

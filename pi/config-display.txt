@@ -1,0 +1,19 @@
+# Muse Pi: 3.5inch RPi Display (LCDwiki MPI3501: ILI9486 panel + XPT2046 touch,
+# 480x320, SPI). Identified 2026-12-12 from the photo of its back.
+#
+# The kernel's own piscreen overlay drives this board: same pins (LCD on CE0,
+# DC GPIO24, reset GPIO25, touch on CE1 with IRQ GPIO17), and "drm" selects the
+# KMS ili9486 driver in its "waveshare,rpi-lcd-35" mode, which is what the
+# Wayland desktop (labwc) can draw on. Do NOT use the vendor's LCD-show
+# scripts: they rewrite config.txt for X11 and break Trixie.
+#
+# rotate=90 is the vendor's default orientation (LCD-show: tft35a:rotate=90).
+# invy matches the vendor's touch calibration for that rotation.
+# Upside down? Use rotate=270,invx instead (touch flips with it).
+#
+# mac/update-card.sh appends this under [all] at the end of config.txt and
+# comments out dtoverlay=vc4-kms-v3d, as in the working Trixie + Pi 3 report
+# (forum-raspberrypi.de thread 55290, May 2026): the SPI panel then becomes the
+# desktop's screen. Back to an HDMI desktop: delete this line and uncomment
+# dtoverlay=vc4-kms-v3d.
+dtoverlay=piscreen,drm,rotate=90,invy

@@ -9,8 +9,9 @@ history. Everything you need is in this repo:
    decisions already made, open items). Do not re-litigate decided points
    unless Federico reopens them.
 3. If the task is flashing the SD card, follow
-   `docs/flash-card-grok-instructions.md` exactly; it is self-contained and
-   includes the safety stops.
+   `docs/flash-card-grok-instructions.md` exactly (it runs
+   mac/flash-musepi.sh); it is self-contained and includes the safety stops.
+   An already flashed, never booted card is updated with mac/update-card.sh.
 4. If the task is what happens on the Pi, follow `docs/after-flash.md` and
    `pi/README.md`.
 
@@ -25,8 +26,12 @@ Things that will bite you if you skip the reading:
   **no avatar UI**. The animated avatar lives in the ESP32 firmware. Do not
   promise an avatar on the Pi's Linux SDK chat; the Stage's avatar content
   type is our own page, not an SDK feature.
-- The 3.5 inch display model is **unknown**. Do not pick a driver without
-  the photo of its back (see README, hard rules).
+- The 3.5 inch display is the LCDwiki **MPI3501** (ILI9486 + XPT2046),
+  identified 2026-12-12 from the photo of its back. Its driver is the
+  kernel's `piscreen` overlay with `drm` (pi/config-display.txt). Never the
+  vendor's LCD-show scripts: they break Trixie's Wayland desktop.
+- Scripts that ask for passwords (mac/flash-musepi.sh) run in Federico's
+  Terminal app, not with `!` inside Claude Code: there is no keyboard there.
 - Never ask Federico to paste a password or the SDK token into any chat.
   The token moves as a file he creates locally on the card.
 - When Federico says "search", he means what real people are saying first

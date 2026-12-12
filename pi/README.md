@@ -1,42 +1,63 @@
 # Muse Pi zero-touch setup
 
 Goal: Federico never types on the Pi. The card configures itself on first
-boot. The files in this folder are copied onto the card by the flashing
-process; see ../docs/flash-card-grok-instructions.md for that part.
+boot and shows what it is doing on the 3.5 inch display. The files in this
+folder go to the card's boot partition, in `muse-stage/`; mac/flash-musepi.sh
+(fresh card) or mac/update-card.sh (flashed, never booted card) puts them
+there and merges user-data-snippet.yaml and config-display.txt.
 
 ## How it works (Trixie = cloud-init, not firstrun.sh)
 
-Raspberry Pi OS Trixie replaced the legacy firstrun.sh first-boot system
-with cloud-init: Imager 2.x writes `user-data`, `network-config` and
-`meta-data` on the FAT boot partition (bootfs). We append a `runcmd` block
-to `user-data` (user-data-snippet.yaml) that copies the `muse-stage/`
-folder from bootfs to /opt/muse-pi-setup and runs setup-muse-pi.sh as root
-on first boot.
+Raspberry Pi OS Trixie uses cloud-init: `user-data`, `network-config` and
+`meta-data` on the FAT boot partition, `ds=nocloud` on cmdline.txt (the
+format Raspberry Pi Imager 2.x writes, init_format cloudinit-rpi).
 
-setup-muse-pi.sh then, in order:
+First boot, in order:
 
-1. apt update; installs chromium, python3, curl.
-2. Installs the Muse Gadgets Linux SDK with the token from
-   bootfs/muse-token.txt (flags --no-pair --yes; retries plain --yes),
-   then DELETES the token file.
-3. Installs muse-pair.service: on every boot, if
-   /var/lib/musegadget/pairing.json does not exist, it runs
-   `musegadget pair` (10 minute window) so Federico only has to tap
-   Add Device in the Muse app. It stops opening windows once paired.
-4. Installs the Muse Stage: stage.html at /opt/muse-stage/index.html,
-   served by muse-stage-server.service (python3 http.server on
-   127.0.0.1:8080), Chromium kiosk autostart for user fefo
-   (labwc autostart plus XDG autostart).
-5. Installs display-show as /usr/local/bin/display-show and registers it
-   as the Gadget command display.show in /etc/musegadget/commands.d/,
-   then restarts the musegadget service.
+1. **Kernel**: config.txt loads `piscreen,drm,rotate=90,invy`, the KMS driver
+   for the 3.5inch RPi Display (MPI3501, ILI9486 + XPT2046). See
+   config-display.txt for why this overlay and these values.
+2. **cloud-init bootcmd** (early, before the desktop): `muse-early.sh`
+   installs `muse-screen` and `muse-status` in /usr/local/bin, the
+   system-wide autostart entry /etc/xdg/autostart/muse-screen.desktop
+   (run through lwrespawn) and the touch calibration udev rule.
+3. **cloud-init users**: renames the first user to fefo; desktop autologin.
+4. **Desktop login**: `muse-screen` starts full screen on the 480x320 panel
+   and shows the status file, /var/lib/muse-pi/status.json.
+5. **cloud-init runcmd** (end of boot, network up): copies `muse-stage/` to
+   /opt/muse-pi-setup and runs `setup-muse-pi.sh`, which reports six steps:
+   1. Internet: waits for archive.raspberrypi.com.
+   2. System update: apt-get update.
+   3. Web browser: installs Chromium (not preinstalled since 2026-11-30).
+   4. Muse Gadgets SDK: git, build-essential, python3-dev, then the SDK
+      installer with the token from bootfs/muse-token.txt and
+      `--run-as fefo --no-pair --yes`. Up to 3 attempts. Deletes the token
+      file after a successful install (the SDK keeps it in
+      /var/lib/musegadget, root only).
+   5. Muse Stage: stage.html at /opt/muse-stage/index.html (owned by fefo),
+      muse-stage-server.service (python3 http.server on 127.0.0.1:8080, as
+      fefo), display-show as the Gadget command display.show.
+   6. Pairing: installs muse-pair.service and starts it now.
+6. **muse-pair-loop**: shows "Pair with your Muse" with the exact
+   `MuseGadgetXXXXXX` name and the time left, opens 10 minute windows
+   until paired, then sets "paired".
+7. **muse-screen**: on "paired", shows it for 4 seconds and becomes the
+   Muse Stage (Chromium kiosk). Later boots go straight to the Stage.
 
-Log: /var/log/muse-pi-setup.log. Done marker: /opt/muse-pi-setup/setup-done.
-The script is idempotent: re-running it is safe.
+Logs: /var/log/muse-pi-setup.log, /var/log/muse-pair.log. Done marker:
+/opt/muse-pi-setup/setup-done. The setup is idempotent: re-running it is safe.
+
+## Status file
+
+Root writes /var/lib/muse-pi/status.json through `muse-status key=value ...`
+(atomic, 0644). Keys: `phase` (boot, setup, pairing, paired, error), `steps`,
+`step`, `step_started`, `detail`, `ble_name`, `window_ends`, `error`,
+`updated`. muse-screen only reads it.
 
 ## display.show protocol
 
-The SDK calls /usr/local/bin/display-show with a JSON object on stdin:
+The SDK calls /usr/local/bin/display-show (as fefo) with a JSON object on
+stdin:
 
     {"type": "timer", "text": "Asado", "seconds": 720}
 
@@ -49,27 +70,31 @@ display.show was registered, and how more commands get added later.
 
 ## Federico's only actions
 
-1. Create the SDK token at gadgets.muse.ai (Account > SDK tokens) and
-   save it, alone, in a plain text file named muse-token.txt on the root
-   of the card's boot partition (macOS: /Volumes/bootfs). Never through
-   any chat.
-2. Put the card in the Pi, connect HDMI for the first boot, power on.
-   Use the official 5V/2.5A supply: a 3.5 inch display on top raises
-   undervoltage risk.
-3. When the Muse app shows the pairing request (or Settings > Devices >
-   Add Device finds MuseGadgetXXXXXX), tap to pair. If the window
-   expired, power the Pi off and on: the next boot opens a fresh one.
+1. Run mac/flash-musepi.sh in the Terminal app and type his own passwords
+   (or nothing, if the card is already flashed).
+2. Create the SDK token at gadgets.muse.ai (Account > SDK tokens), copy it,
+   and run `pbpaste > /Volumes/bootfs/muse-token.txt`. Never through any
+   chat.
+3. Display onto the Pi, card in, power on (official 5V/2.5A supply).
+4. Pair from the Muse app when the screen says so.
+
+## Testing
+
+- `muse-screen --window --no-stage --status FILE` shows any status file in
+  a normal window.
+- The scripts were exercised in a debian:trixie container (Python 3.13)
+  with stubbed apt, network, systemd and SDK on 2026-12-12; the screen was
+  rendered at 480x320 with DejaVu Sans for every phase.
 
 ## Known limits and open items
 
-- Display driver for the 3.5 inch SPI display: needs the photo of its
-  back. Deliberately not in this setup; installed later, remotely, once
-  identified. First boots are on HDMI with the SPI display detached.
-- The Stage here is a working local v1. The richer preview in ../preview
-  gets ported into stage.html later without changing this setup.
-- SDK installer flags: --no-pair and --yes come from the SDK's own
-  Raspberry Pi notes for headless installs. If both install attempts fail,
-  the log says so and everything else (Stage, kiosk) still lands; the SDK
-  install can then be re-run remotely over SSH.
+- Orientation and touch direction are derived from the vendor's files and a
+  real Trixie + Pi 3 report, not yet seen on Federico's unit. Upside down:
+  `rotate=270,invx`.
+- With vc4-kms-v3d off there is no GPU acceleration; Chromium renders in
+  software. Fine for 480x320.
+- The Stage is a working local v1 sized for large screens; the richer
+  preview in ../preview gets ported into stage.html later, sized for
+  480x320.
 - Voice (musegadget[voice], PortAudio, `voice-call --live`) and the
   "Hey Muse" wake word are intentionally not installed on day 1.

@@ -1,0 +1,60 @@
+#!/bin/bash
+# Muse Pi pairing loop. Runs as root from muse-pair.service on every boot
+# until this Pi is paired with Federico's Muse. It opens the Muse Gadgets
+# Bluetooth pairing window (10 minutes) again and again, and tells the
+# screen what to show through muse-status: the device name to choose in the
+# Muse app, the time left, then "paired". Already paired: exits at once.
+set +e
+STATE=/var/lib/musegadget
+WINDOW=600
+LOG=/var/log/muse-pair.log
+
+status() { /usr/local/bin/muse-status "$@"; }
+log() { echo "$(date -Is) $*" >> "$LOG"; }
+
+ble_name() {
+  local n
+  n="$(musegadget info 2>/dev/null | sed -n 's/^BLE name: *//p' | head -n 1)"
+  if [ -z "$n" ] && [ -f "$STATE/identity.json" ]; then
+    n="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["mac"]; print("MuseGadget"+m.replace(":","")[-6:].upper())' "$STATE/identity.json" 2>/dev/null)"
+  fi
+  echo "${n:-MuseGadget}"
+}
+
+paired_now() {
+  status phase=paired error=null
+  log "paired"
+  systemctl restart musegadget 2>/dev/null   # pick up the new pairing right away
+  exit 0
+}
+
+if [ -s "$STATE/pairing.json" ]; then
+  status phase=paired error=null
+  log "already paired, nothing to do"
+  exit 0
+fi
+
+while true; do
+  if [ -s "$STATE/pairing.json" ]; then paired_now; fi
+  if ! command -v musegadget >/dev/null 2>&1; then
+    status phase=error error="The Muse Gadgets SDK is not installed (see /var/log/muse-pi-setup.log)."
+    log "musegadget not installed"
+    sleep 60
+    continue
+  fi
+  name="$(ble_name)"
+  status phase=pairing ble_name="$name" window_ends="$(( $(date +%s) + WINDOW ))" error=null
+  log "opening pairing window for $name"
+  out="$(timeout $(( WINDOW + 60 )) musegadget pair --timeout "$WINDOW" 2>&1)"
+  rc=$?
+  printf '%s\n' "$out" >> "$LOG"
+  if [ "$rc" -eq 0 ] || [ -s "$STATE/pairing.json" ]; then paired_now; fi
+  case "$out" in
+    *"Can't pair"*)
+      reason="${out##*Can?t pair: }"
+      status phase=error error="Muse rejected pairing: $reason"
+      sleep 600 ;;
+    *)
+      sleep 3 ;;   # window closed without pairing: open a new one
+  esac
+done

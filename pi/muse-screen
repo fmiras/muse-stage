@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Muse Pi screen: first-boot progress, then pairing, then the Muse Stage.
+
+Started at every desktop login (XDG autostart, kept alive by lwrespawn).
+While the Pi sets itself up it shows the progress full screen on the 3.5
+inch display (or on the only screen there is). When setup is done it shows
+the Muse app pairing instructions with the exact device name. Once the Pi
+is paired it hands the screen to the Muse Stage (Chromium kiosk), and on
+later boots it goes straight to the Stage.
+
+It only reads /var/lib/muse-pi/status.json, which root writes through
+muse-status (setup-muse-pi.sh, muse-pair-loop, muse-early.sh).
+
+Options (for testing): --window  normal 480x320 window instead of full screen
+                       --no-stage never start the Stage
+                       --status PATH  read another status file
+"""
+import html
+import json
+import os
+import shutil
+import socket
+import sys
+import time
+import urllib.request
+
+STATUS = os.environ.get("MUSE_STATUS", "/var/lib/muse-pi/status.json")
+STAGE_URL = "http://127.0.0.1:8080/"
+STAGE_CMD = [
+    "chromium", "--kiosk", "--noerrdialogs", "--disable-infobars", "--no-first-run",
+    "--password-store=basic", "--incognito", "--check-for-update-interval=31536000",
+    STAGE_URL,
+]
+DEFAULT_STEPS = ["Internet", "System update", "Web browser", "Muse Gadgets SDK",
+                 "Muse Stage", "Pairing"]
+PAIRED_HOLD_S = 4
+
+GREEN, YELLOW, GREY, WHITE, RED = "#6fdc8c", "#ffd94d", "#6b6b7b", "#f2f2f2", "#ff8a80"
+
+
+def read_status(path: str = STATUS) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def local_ip() -> str | None:
+    """The LAN address, without sending anything (UDP connect only picks a route)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            ip = s.getsockname()[0]
+        return None if ip.startswith("0.") else ip
+    except OSError:
+        return None
+
+
+def mmss(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def esc(text) -> str:
+    return html.escape(str(text), quote=False)
+
+
+def span(text: str, color: str, bold: bool = False) -> str:
+    weight = ' weight="bold"' if bold else ""
+    return f'<span foreground="{color}"{weight}>{esc(text)}</span>'
+
+
+def view_for(st: dict, now: float, ip: str | None, host: str) -> dict:
+    """What to draw for a status. Pure, so it can be tested without a screen."""
+    phase = st.get("phase") or "boot"
+    where = f"{host} · {ip}" if ip else f"{host} · no network yet"
+    view = {"title": "", "subtitle": "", "name": None, "progress": None,
+            "body": "", "footer": where, "accent": YELLOW}
+
+    if phase in ("boot", "setup"):
+        steps = st.get("steps") if isinstance(st.get("steps"), list) else DEFAULT_STEPS
+        step = st.get("step") if isinstance(st.get("step"), int) else 0
+        lines = []
+        for i, label in enumerate(steps, start=1):
+            if i < step:
+                lines.append(span(f"✓  {label}", GREEN))
+            elif i == step:
+                lines.append(span(f"▶  {label}", WHITE, bold=True))
+            else:
+                lines.append(span(f"·  {label}", GREY))
+        view["title"] = "Setting up your Muse Pi"
+        view["subtitle"] = st.get("detail") or "First boot: the Pi is preparing itself."
+        view["body"] = "\n".join(lines)
+        view["progress"] = max(0.0, (step - 1) / len(steps)) if steps and step else 0.0
+        started = st.get("step_started")
+        if step and isinstance(started, (int, float)):
+            view["footer"] = f"Step {step} of {len(steps)} · {mmss(now - started)}   {where}"
+        return view
+
+    if phase == "pairing":
+        name = st.get("ble_name") or "MuseGadget…"
+        ends = st.get("window_ends")
+        if isinstance(ends, (int, float)) and ends > now:
+            window = f"Pairing open · {mmss(ends - now)} left"
+        else:
+            window = "Opening a new pairing window…"
+        view["title"] = "Pair with your Muse"
+        view["subtitle"] = "In the Muse app, add this device:"
+        view["name"] = name
+        view["body"] = "\n".join([
+            span("1  Settings › Devices › Developer mode:", WHITE),
+            span("    allow community devices", WHITE),
+            span("2  Add Device › choose the name above", WHITE),
+            span("3  Accept the warning, pick your WiFi", WHITE),
+        ])
+        view["footer"] = f"{window}   {where}"
+        return view
+
+    if phase == "paired":
+        view["title"] = "Paired with your Muse"
+        view["subtitle"] = "Starting the Muse Stage…"
+        view["body"] = span("✓", GREEN, bold=True)
+        view["accent"] = GREEN
+        return view
+
+    # error, or anything unknown
+    view["title"] = "Setup needs a hand"
+    view["subtitle"] = st.get("error") or f"Unexpected state: {phase}"
+    view["body"] = span("The Pi stays reachable on the network,", GREY) + "\n" + \
+        span("so this can be fixed remotely over SSH.", GREY)
+    view["accent"] = RED
+    return view
+
+
+def stage_installed() -> bool:
+    return shutil.which(STAGE_CMD[0]) is not None
+
+
+def wait_for_stage_server(timeout_s: float = 30) -> None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(STAGE_URL, timeout=2).close()
+            return
+        except OSError:
+            time.sleep(1)
+
+
+def launch_stage() -> None:
+    wait_for_stage_server()
+    os.execvp(STAGE_CMD[0], STAGE_CMD)
+
+
+def css(scale: float) -> bytes:
+    def px(v: float) -> str:
+        return f"{round(v * scale)}px"
+    return f"""
+    window, .root {{ background-color: #0b0b10; }}
+    label {{ color: {WHITE}; font-family: "DejaVu Sans", sans-serif; }}
+    .title {{ font-size: {px(23)}; font-weight: bold; }}
+    .subtitle {{ font-size: {px(14)}; color: #b4b4c4; }}
+    .name {{ font-size: {px(36)}; font-weight: bold; color: {YELLOW}; }}
+    .body {{ font-size: {px(17)}; }}
+    .body.big {{ font-size: {px(64)}; }}
+    .footer {{ font-size: {px(13)}; color: #8a8a99; }}
+    progressbar trough {{ min-height: {px(8)}; background-color: #26263a;
+        border: none; border-radius: {px(4)}; }}
+    progressbar progress {{ min-height: {px(8)}; background-color: {YELLOW};
+        border: none; border-radius: {px(4)}; }}
+    """.encode()
+
+
+def gtk():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+    return Gdk, GLib, Gtk
+
+
+def build_ui(win, width: int, height: int):
+    """Fill WIN with the screen's widgets. Returns draw(status, now=None)."""
+    Gdk, _, Gtk = gtk()
+    scale = max(1.0, min(width / 480, height / 320))
+    provider = Gtk.CssProvider()
+    provider.load_from_data(css(scale))
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    win.set_default_size(width, height)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(6 * scale))
+    box.get_style_context().add_class("root")
+    for side in ("top", "bottom", "start", "end"):
+        getattr(box, f"set_margin_{side}")(round(14 * scale))
+
+    def label(cls: str) -> Gtk.Label:
+        lab = Gtk.Label(xalign=0)
+        lab.set_line_wrap(True)
+        lab.get_style_context().add_class(cls)
+        return lab
+
+    title, subtitle, name, body, footer = (label(c) for c in
+                                            ("title", "subtitle", "name", "body", "footer"))
+    bar = Gtk.ProgressBar()
+    spacer = Gtk.Box()
+    for widget in (title, subtitle, name, bar, body):
+        box.pack_start(widget, False, False, 0)
+    box.pack_start(spacer, True, True, 0)
+    box.pack_start(footer, False, False, 0)
+    win.add(box)
+
+    net = {"ip": local_ip(), "at": time.time()}
+    host = socket.gethostname()
+
+    def draw(st: dict, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        if now - net["at"] > 5:
+            net["ip"], net["at"] = local_ip(), now
+        v = view_for(st, now, net["ip"], host)
+        title.set_markup(span(v["title"], WHITE if v["accent"] == YELLOW else v["accent"]))
+        subtitle.set_text(v["subtitle"])
+        name.set_visible(bool(v["name"]))
+        name.set_text(v["name"] or "")
+        bar.set_visible(v["progress"] is not None)
+        if v["progress"] is not None:
+            bar.set_fraction(v["progress"])
+        big = st.get("phase") == "paired"
+        ctx = body.get_style_context()
+        (ctx.add_class if big else ctx.remove_class)("big")
+        body.set_xalign(0.5 if big else 0)
+        body.set_markup(v["body"])
+        footer.set_text(v["footer"])
+
+    return draw
+
+
+def run_screen(status_path: str, windowed: bool, allow_stage: bool) -> bool:
+    """Show the GTK screen until it is time for the Stage. True: start the Stage."""
+    Gdk, GLib, Gtk = gtk()
+    display = Gdk.Display.get_default()
+    monitor_index, geometry = 0, None
+    for i in range(display.get_n_monitors()):
+        g = display.get_monitor(i).get_geometry()
+        if geometry is None:
+            geometry = g
+        if (g.width, g.height) in ((480, 320), (320, 480)):
+            monitor_index, geometry = i, g
+            break
+    if windowed or geometry is None:
+        width, height = 480, 320
+    else:
+        width, height = geometry.width, geometry.height
+
+    win = Gtk.Window(title="Muse Screen")
+    draw = build_ui(win, width, height)
+    state = {"paired_since": None, "launch": False}
+
+    def tick() -> bool:
+        st = read_status(status_path)
+        if st.get("phase") == "paired" and allow_stage:
+            if not stage_installed():
+                st = {"phase": "error", "error": "Paired, but the Stage browser (Chromium) "
+                                                 "is not installed."}
+            elif state["paired_since"] is None:
+                state["paired_since"] = time.time()
+            elif time.time() - state["paired_since"] >= PAIRED_HOLD_S:
+                state["launch"] = True
+                Gtk.main_quit()
+                return False
+        else:
+            state["paired_since"] = None
+        draw(st)
+        return True
+
+    def hide_cursor(widget) -> None:
+        cursor = Gdk.Cursor.new_from_name(widget.get_display(), "none")
+        if widget.get_window() is not None and cursor is not None:
+            widget.get_window().set_cursor(cursor)
+
+    win.connect("realize", hide_cursor)
+    win.connect("destroy", lambda *_: Gtk.main_quit())
+    win.show_all()
+    if not windowed:
+        win.fullscreen_on_monitor(win.get_screen(), monitor_index)
+    tick()
+    GLib.timeout_add(1000, tick)
+    Gtk.main()
+    return state["launch"]
+
+
+def main(argv: list[str]) -> int:
+    windowed = "--window" in argv
+    allow_stage = "--no-stage" not in argv
+    status_path = STATUS
+    if "--status" in argv:
+        status_path = argv[argv.index("--status") + 1]
+    st = read_status(status_path)
+    if allow_stage and st.get("phase") == "paired" and stage_installed():
+        launch_stage()   # paired already: straight to the Stage (does not return)
+    if run_screen(status_path, windowed, allow_stage):
+        launch_stage()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

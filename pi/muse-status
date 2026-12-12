@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Update the Muse Pi status file that muse-screen shows on the display.
+
+Run as root by the setup, the pairing loop and the early first-boot step:
+
+    muse-status phase=setup step=3 detail="Installing Chromium"
+    muse-status --reset phase=boot
+    muse-status steps='["Internet","System update"]' error=null
+
+Values are typed: digits become numbers, null removes nothing but stores
+null, and values starting with [ or { are parsed as JSON. The file is
+replaced atomically and stays readable by every user (0644).
+"""
+import json
+import os
+import sys
+import tempfile
+import time
+
+STATUS = os.environ.get("MUSE_STATUS", "/var/lib/muse-pi/status.json")
+
+
+def typed(value: str):
+    if value == "null":
+        return None
+    if value.isdigit():
+        return int(value)
+    if value[:1] in "[{":
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def main(argv: list[str]) -> int:
+    reset = bool(argv) and argv[0] == "--reset"
+    pairs = argv[1:] if reset else argv
+    data = {}
+    if not reset:
+        try:
+            with open(STATUS, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, ValueError):
+            pass
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            print(f"muse-status: expected key=value, got {pair!r}", file=sys.stderr)
+            return 2
+        data[key] = typed(value)
+    data["updated"] = int(time.time())
+    folder = os.path.dirname(STATUS) or "."
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".status-")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, STATUS)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

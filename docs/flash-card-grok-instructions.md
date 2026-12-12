@@ -1,101 +1,80 @@
-# Flashing the Muse Pi SD card: complete instructions
+# Flashing the Muse Pi SD card
 
-Self-contained instructions for preparing Federico's microSD card on his
-Mac. They were written for "Grok bot", an agent that can operate apps and
-run commands on Federico's Mac, and they work for any agent or careful
-human with the same access. Read all of it before starting: there are
-safety stops in the middle on purpose.
+Instructions for preparing Federico's microSD card on his Mac, for any
+agent (originally written for "Grok bot") or careful human with access to
+the Mac. Since 2026-12-12 the whole procedure is one script in this repo,
+mac/flash-musepi.sh, tested and used that day. Read this before running it.
 
-## Situation and target
+## Target
 
-- Federico has a Raspberry Pi 3 B+ and a new 64 GB microSD card, already
-  F3 tested OK (real capacity verified). This card is for the Pi only. Do
-  not touch any card in his Flipper Zero.
-- The card was identified in the Mac's SD reader as: **disk39, SanDisk
-  SDSN64G, 63.9 GB (63,864,569,856 bytes), exFAT volume named MUSEPI.**
-  It was the only external disk connected. Disk numbers can change between
-  sessions: re-identify the card by model, size and volume name before
-  writing, and stop if the identification does not match.
-- Goal image: **Raspberry Pi OS (32-bit) with desktop, Trixie** (the
-  current release). Not "Legacy", not Bookworm. The Muse Gadgets Linux
-  SDK requires Raspberry Pi OS Bullseye or later.
-- Download the image only from raspberrypi.com / downloads.raspberrypi.com
-  and verify it against the published SHA256 checksum before writing.
+- Raspberry Pi 3 B+ and a 64 GB microSD card, F3 tested OK. This card is
+  for the Pi only. Do not touch any card in Federico's Flipper Zero.
+- The card: **disk39, SanDisk SDSN64G, 63,864,569,856 bytes**, Secure
+  Digital, removable. Disk numbers can change between sessions; the script
+  re-identifies the card by product name, exact size and protocol and stops
+  on any mismatch. Override with MUSE_DISK etc. only after re-identifying
+  the card yourself.
+- Image: **Raspberry Pi OS (32-bit) with desktop, Trixie**, current release
+  (IMAGE_DATE in the script, 2026-12-12 at the time of writing). Not
+  "Legacy", not Bookworm. Downloaded only from downloads.raspberrypi.com and
+  checked against the official SHA256 of the .xz and the official
+  extract_sha256 of the image.
 
-## Settings the finished card must carry
+## Settings the finished card carries
 
-- Hostname: `muse-pi`
-- Username: `fefo` (password: Federico sets it himself; never ask him to
-  send it in a chat, and never type it for him anywhere except where he
-  is present and asked)
-- WiFi: SSID `Fefo & Nella`, 5 GHz, country AR (password: Federico's,
-  entered by him or by the tool he authorizes; never via chat)
-- SSH: enabled, password authentication
-- Timezone: America/Argentina/Buenos_Aires
-- Locale/keyboard: leave at Federico's usual Mac-side defaults if the
-  tool asks; do not invent settings not listed here.
+- Hostname `muse-pi`, user `fefo` (password typed by Federico, stored only
+  as a SHA-512 crypt hash), SSH on with password login, WiFi `Fefo & Nella`
+  (country AR), timezone America/Argentina/Buenos_Aires. Keyboard and
+  locale are left at image defaults.
+- Format: cloud-init exactly as Raspberry Pi Imager 2.x writes it for this
+  image (init_format cloudinit-rpi): user-data, network-config, meta-data
+  with a fresh instance-id, and `cfg80211.ieee80211_regdom=AR
+  ds=nocloud;i=<id>` appended to cmdline.txt. Trixie uses cloud-init, not
+  firstrun.sh: Bookworm-era tutorials are wrong for this image.
+- The Muse layer (mac/update-card.sh, run by the flash script at the end):
+  muse-stage/ files, the bootcmd + runcmd merge, and the 3.5 inch display
+  driver in config.txt.
 
-## Method: one Terminal command (preferred)
+## Procedure
 
-Grok bot cannot click Raspberry Pi Imager on the Mac and cannot type
-Federico's admin password. So:
+1. Federico opens the **macOS Terminal app** (not `!` inside Claude Code:
+   there is no keyboard there and the password prompts cannot work) and
+   runs:
 
-1. Prepare ONE Terminal command that: verifies the image checksum,
-   writes the image to /dev/disk39 only (after unmounting it properly),
-   verifies the write, applies the settings above, and ejects safely.
-   With Trixie, settings are applied as cloud-init files on the boot
-   partition (user-data and network-config on bootfs); the command may
-   generate them directly.
-2. Before Federico runs anything, show him the full command and a plain
-   language explanation: which image file, which disk gets erased, which
-   settings get applied. Then wait.
-3. Federico pastes the command into Terminal himself and types his own
-   admin password when prompted.
-4. Federico pastes the Terminal output back. Verify success or failure
-   from the output. On any error, stop and report the exact error; do not
-   retry with a different method or different settings on your own.
+       bash ~/projects/muse-stage/mac/flash-musepi.sh
 
-Fallback only if the command method is impossible: install Raspberry Pi
-Imager (latest official, 2.0.12 at the time of writing) and walk Federico
-through clicking it himself, with the OS and settings above. Note that in
-Imager's current list, "Raspberry Pi OS (32-bit)" with desktop IS Trixie;
-the Bookworm build only exists under "Raspberry Pi OS (Legacy, 32-bit)".
-Do not select Legacy.
+2. The script, in order: checks and if needed downloads the image,
+   verifies checksums, reads the image layout, re-identifies the card;
+   asks for the Pi password and the WiFi password (each twice, hidden);
+   shows exactly what gets erased and waits for `ERASE disk39`; asks for
+   the Mac admin password (sudo); writes with dd; reads the card back
+   (partition table region and Linux partition byte for byte, every boot
+   file by checksum); writes the settings; adds the Muse layer.
+3. On any problem it prints `STOPPED:` with the reason and does nothing
+   after that point. Do not retry with a different method or different
+   settings on your own; report the exact message.
+4. The log has no secrets: ~/Downloads/muse-pi/flash-musepi.log. An agent
+   reads it instead of asking Federico to paste output.
 
-## After the write verifies: zero-touch additions (do not eject yet)
+## Token, then eject
 
-Trixie uses cloud-init, not firstrun.sh. The boot partition (bootfs, on
-macOS /Volumes/bootfs) already holds user-data, network-config and
-meta-data from the customisation step.
+- Federico creates the SDK token at gadgets.muse.ai (Account > SDK
+  tokens), copies it, and runs `pbpaste > /Volumes/bootfs/muse-token.txt`.
+  Plain text, no editor (TextEdit can save RTF).
+- An agent never creates, opens, reads, prints or copies that file. It
+  only confirms the file exists and reports its byte size (an SDK token is
+  48 bytes: `mgst_` + 43 characters).
+- Eject: `diskutil eject disk39`.
 
-1. On bootfs, create a folder named exactly: `muse-stage`
-2. Copy these three files from this repo's `pi/` folder into
-   bootfs/muse-stage/ with these exact names: `setup-muse-pi.sh`,
-   `stage.html`, `display-show`. Verify each file's size after copying
-   and report the sizes.
-3. Open bootfs/user-data. Keep its first line (#cloud-config) and
-   everything already in it. APPEND the exact block from
-   pi/user-data-snippet.yaml to the end. If user-data already has a
-   top-level `runcmd:` key, merge the snippet's list items into that list
-   instead of creating a second key. Show Federico the full resulting
-   user-data before ejecting.
-4. Federico will personally create one more file on bootfs:
-   `muse-token.txt`, containing only his Muse Gadgets SDK token (he
-   creates it at gadgets.muse.ai, Account > SDK tokens). Never ask him
-   to send the token in a chat. Do not create, open, read, print or copy
-   that file. Only confirm it exists and report its byte size.
-5. Eject the card safely only after steps 2 to 4 verify.
+## Card already flashed, never booted
 
-What this buys: on first boot the Pi updates itself, installs the Muse
-Gadgets SDK (and deletes the token file), installs the Muse Stage kiosk,
-and opens a pairing window by itself on every boot until paired. Federico
-never types on the Pi. Details: ../pi/README.md.
+Run `bash ~/projects/muse-stage/mac/update-card.sh` with the card mounted.
+No admin password. It refuses a card that already booted (its Linux
+partition has grown to fill the card); a booted Pi is updated over SSH.
 
 ## Report back
 
-Report: image file name and checksum result, target disk as re-identified,
-write and verify result, which settings were applied (and explicitly any
-that could not be applied and how Federico sets them on first boot), the
-three copied file sizes, the final user-data contents, token file presence
-and size, and safe ejection. Nothing else. Do not proceed to booting the
-Pi; that part is Federico's, guided by docs/after-flash.md.
+Image name and checksum results, the card as re-identified, write and
+verify results, the settings applied, the muse-stage file sizes, the final
+user-data (password hash hidden), token file presence and size, and safe
+ejection. Booting the Pi is Federico's part, guided by docs/after-flash.md.
