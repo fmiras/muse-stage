@@ -62,8 +62,54 @@ function renderClock() {
   frame.innerHTML = `<div class="fill"><div class="clock" style="font-size:${Math.round(H*0.37)}px">${hh}:${mm}</div>` +
     `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
 }
+const WX_LABELS = {0:'Despejado',1:'Casi despejado',2:'Parc. nublado',3:'Nublado',45:'Niebla',48:'Niebla',
+  51:'Llovizna',53:'Llovizna',55:'Llovizna',61:'Lluvia',63:'Lluvia',65:'Lluvia',66:'Lluvia helada',67:'Lluvia helada',
+  71:'Nieve',73:'Nieve',75:'Nieve',77:'Nieve',80:'Chaparrones',81:'Chaparrones',82:'Chaparrones',
+  95:'Tormenta',96:'Tormenta',99:'Tormenta'};
+const dashData = { btc: '--', eth: '--', wxT: '--', wxL: '' };
+let dashTimer = null;
+function fmtUSD(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
+async function dashFetch() {
+  try {
+    const r = await (await fetch('https://api.kraken.com/0/public/Ticker?pair=XBTUSD,ETHUSD')).json();
+    dashData.btc = fmtUSD(parseFloat(r.result.XXBTZUSD.c[0]));
+    dashData.eth = fmtUSD(parseFloat(r.result.XETHZUSD.c[0]));
+  } catch (e) { /* keep last values */ }
+  try {
+    const w = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=-34.53&longitude=-58.47&current=temperature_2m,weather_code')).json();
+    dashData.wxT = Math.round(w.current.temperature_2m) + '°';
+    dashData.wxL = WX_LABELS[w.current.weather_code] || '';
+  } catch (e) { /* keep last values */ }
+  const b = document.getElementById('d-btc'), e2 = document.getElementById('d-eth'),
+        t = document.getElementById('d-wx'), l = document.getElementById('d-wxl');
+  if (b) { b.textContent = dashData.btc; e2.textContent = dashData.eth; t.textContent = dashData.wxT; l.textContent = dashData.wxL; }
+}
+function renderDash(c) {
+  if (!document.getElementById('dash-style')) {
+    const st = document.createElement('style'); st.id = 'dash-style';
+    st.textContent = '.stats{display:flex;gap:14px;width:100%;margin-top:16px}' +
+      '.stat{flex:1;background:#10151d;border:1px solid #1e2836;border-radius:14px;padding:12px 6px 10px}' +
+      '.stat .lab{font-size:15px;letter-spacing:2px;opacity:.55;font-weight:600}' +
+      '.stat .val{font-size:33px;font-weight:700;margin-top:5px}' +
+      '.stat .sub{font-size:14px;opacity:.55;margin-top:2px;min-height:17px}';
+    document.head.appendChild(st);
+  }
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
+  frame.innerHTML = `<div class="fill">` +
+    `<div class="clock" style="font-size:${Math.round(H*0.30)}px">${hh}:${mm}</div>` +
+    `<div class="date" style="font-size:${Math.round(H*0.075)}px;margin-top:2px">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div>` +
+    (c.text ? `<div class="label" style="font-size:${Math.round(H*0.07)}px">${esc(c.text)}</div>` : '') +
+    `<div class="stats">` +
+    `<div class="stat"><div class="lab">BTC</div><div class="val" id="d-btc">${dashData.btc}</div><div class="sub">USD</div></div>` +
+    `<div class="stat"><div class="lab">ETH</div><div class="val" id="d-eth">${dashData.eth}</div><div class="sub">USD</div></div>` +
+    `<div class="stat"><div class="lab">CLIMA</div><div class="val" id="d-wx">${dashData.wxT}</div><div class="sub" id="d-wxl">${dashData.wxL}</div></div>` +
+    `</div></div>`;
+  if (!dashTimer) { dashFetch(); dashTimer = setInterval(dashFetch, 60000); }
+}
 function render(c) {
   if (c.type === 'clock') { renderClock(); return; }
+  if (c.type === 'dash') { renderDash(c); return; }
   if (c.type === 'text') { bigText(c.text || ''); return; }
   if (c.type === 'image') { frame.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; return; }
   if (c.type === 'page') { frame.innerHTML = `<iframe class="full" src="${esc(c.src)}"></iframe>`; return; }
@@ -97,7 +143,7 @@ async function poll() {
       current = key;
       if (c.type === 'timer') { timerEnd = Date.now() + (c.seconds || 60) * 1000; timerLabel = c.text || ''; }
       render(c);
-    } else if (c.type === 'timer' || c.type === 'clock') {
+    } else if (c.type === 'timer' || c.type === 'clock' || c.type === 'dash') {
       render(c);
     }
   } catch (e) { /* server not up yet */ }
