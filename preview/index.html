@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Muse Stage</title>
+    <style>
+      :root {
+        --bg: #0b0d10;
+        --panel: #14181e;
+        --panel-2: #1a1f27;
+        --ink: #f2f0ea;
+        --ink-dim: #a8adb5;
+        --line: #2a303a;
+        --amber: #f5a524;
+        --ember: #ff6b35;
+        --red: #e5484d;
+        --green: #46a758;
+        --blue: #3e9bff;
+        --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #eef0f2;
+          --panel: #ffffff;
+          --panel-2: #f4f6f8;
+          --ink: #171a1f;
+          --ink-dim: #5b6470;
+          --line: #d8dde3;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.5;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button, [role="button"], select, summary, input { min-height: 2rem; }
+      button { font: inherit; cursor: pointer; }
+      main { max-width: 1020px; margin: 0 auto; padding: 28px 18px 64px; }
+      h1 { font-size: clamp(28px, 4.5vw, 40px); line-height: 1.1; margin: 4px 0 8px; letter-spacing: -0.02em; }
+      .lede { color: var(--ink-dim); font-size: 17px; max-width: 62ch; margin: 0 0 22px; }
+      .lede strong { color: var(--ink); font-weight: 650; }
+      h2 { font-size: 21px; margin: 40px 0 6px; letter-spacing: -0.01em; }
+      .section-note { color: var(--ink-dim); margin: 0 0 18px; max-width: 68ch; }
+
+      /* ---------- The stage ---------- */
+      .stage-shell { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+      .stage-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 2px 4px 12px; }
+      .stage-meta .label { font-size: 13px; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .08em; font-weight: 650; }
+      .stage-meta .dims { font-family: var(--mono); font-size: 13px; color: var(--ink-dim); }
+      .stage {
+        container-type: inline-size;
+        position: relative;
+        width: 100%;
+        aspect-ratio: 3 / 2;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        color: #fff;
+        font-size: 16px;
+      }
+      .stage .progress { position: absolute; top: 0; left: 0; height: 3px; background: var(--amber); z-index: 6; transition: width .5s linear; }
+      .stage .topbar {
+        position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 1.4cqw 2.6cqw;
+        background: linear-gradient(rgba(0,0,0,.55), transparent);
+        font-size: 3.1cqw; font-weight: 650; letter-spacing: .04em;
+      }
+      .badge { display: inline-flex; align-items: center; gap: 1.4cqw; padding: 0.8cqw 2cqw; border-radius: 99px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+      .badge .dot { width: 1.9cqw; height: 1.9cqw; min-width: 6px; min-height: 6px; border-radius: 50%; background: var(--green); }
+      .badge.urgent .dot { background: var(--red); animation: pulse 1s infinite; }
+      .badge.normal .dot { background: var(--amber); }
+      @keyframes pulse { 50% { opacity: .35; } }
+      .dismiss {
+        background: rgba(0,0,0,.5); color: #fff; border: 1px solid rgba(255,255,255,.35);
+        border-radius: 99px; padding: 1cqw 2.4cqw; font-size: 3cqw; font-weight: 650;
+        min-height: 6cqw; display: inline-flex; align-items: center; gap: 1cqw;
+      }
+      .stage-body { position: absolute; inset: 0; display: flex; flex-direction: column; }
+      .stage-body > * { flex: 1; min-height: 0; }
+
+      /* shared stage bits */
+      .st { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10cqw 5cqw 5cqw; gap: 2.4cqw; }
+      .st h3 { margin: 0; font-size: 5.4cqw; line-height: 1.15; letter-spacing: -.01em; }
+      .st p { margin: 0; font-size: 3.6cqw; line-height: 1.35; color: rgba(255,255,255,.82); max-width: 62cqw; }
+      .st .kicker { font-size: 3cqw; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); }
+      .st .actions { display: flex; gap: 2.4cqw; margin-top: 1.6cqw; flex-wrap: wrap; justify-content: center; }
+      .btn {
+        border: none; border-radius: 99px; padding: 2.2cqw 4.4cqw; min-height: 9cqw;
+        font-size: 3.4cqw; font-weight: 700; color: #111; background: #fff;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .btn.ghost { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.4); }
+      .btn.amber { background: var(--amber); }
+      .btn.red { background: var(--red); color: #fff; }
+
+      /* fullscreen image / photo */
+      .full-img { position: relative; }
+      .full-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .full-img .cap {
+        position: absolute; left: 0; right: 0; bottom: 0; padding: 9cqw 4cqw 3.4cqw;
+        background: linear-gradient(transparent, rgba(0,0,0,.78));
+        text-align: left; font-size: 3.8cqw; font-weight: 650; line-height: 1.3;
+      }
+      .full-img .cap small { display: block; font-size: 3cqw; font-weight: 500; color: rgba(255,255,255,.75); }
+
+      /* timer */
+      .timer { background: radial-gradient(120% 120% at 50% 0%, #2a1a08 0%, #000 60%); }
+      .timer .digits { font-size: 24cqw; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+      .timer .digits.done { color: var(--amber); }
+      .timer .sub { font-size: 3.6cqw; color: rgba(255,255,255,.75); }
+
+      /* meeting card */
+      .card { background: linear-gradient(160deg, #101d33, #05070c 70%); align-items: flex-start; text-align: left; justify-content: center; padding-left: 6cqw; padding-right: 6cqw; }
+      .card .when { font-size: 4.4cqw; font-weight: 800; color: var(--amber); }
+      .card .where { font-size: 3.4cqw; color: rgba(255,255,255,.7); }
+      .card .actions { margin-top: 2cqw; }
+
+      /* server */
+      .server { background: linear-gradient(160deg, #0b2417, #020604 70%); align-items: stretch; text-align: left; padding: 10cqw 6cqw 3cqw; gap: 1.2cqw; }
+      .server h3 { font-size: 4.6cqw; }
+      .server .row { display: flex; justify-content: space-between; align-items: baseline; gap: 3cqw; font-size: 3.2cqw; border-bottom: 1px solid rgba(255,255,255,.12); padding: 0.9cqw 0; }
+      .server .row b { font-weight: 650; }
+      .server .row .ok { color: #7ee2a0; font-weight: 700; }
+      .server .addr { font-family: var(--mono); font-size: 3.2cqw; color: rgba(255,255,255,.75); }
+      .server .actions { justify-content: flex-start; }
+
+      /* split */
+      .split { display: grid; grid-template-columns: 1.15fr 1fr; padding: 0; gap: 0; }
+      .split img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .split .side { background: #120d08; display: flex; flex-direction: column; justify-content: center; gap: 2cqw; padding: 5cqw; text-align: left; }
+      .split .side h3 { font-size: 5cqw; margin: 0; line-height: 1.15; }
+      .split .side p { font-size: 3.4cqw; color: rgba(255,255,255,.8); margin: 0; line-height: 1.4; }
+
+      /* checklist */
+      .check { background: #0d0f14; align-items: stretch; text-align: left; padding: 10cqw 6cqw 3cqw; gap: 1.6cqw; }
+      .check ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1.2cqw; }
+      .check li button {
+        width: 100%; display: flex; align-items: center; gap: 2.6cqw; text-align: left;
+        background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); color: #fff;
+        border-radius: 2.4cqw; padding: 1.2cqw 3cqw; font-size: 3.4cqw; min-height: 7cqw;
+      }
+      .check li .box { width: 4.6cqw; height: 4.6cqw; min-width: 16px; min-height: 16px; border: 2px solid rgba(255,255,255,.6); border-radius: 1.2cqw; display: inline-flex; align-items: center; justify-content: center; font-size: 3.4cqw; flex: none; }
+      .check li.done .box { background: var(--green); border-color: var(--green); }
+      .check li.done span { text-decoration: line-through; opacity: .55; }
+
+      /* chart */
+      .chart { background: #0a0e14; }
+      .chart svg { width: 100%; height: 26cqw; }
+      .chart .axis { font-size: 2.8cqw; fill: rgba(255,255,255,.6); }
+      .chart .val { font-size: 2.8cqw; fill: #fff; font-weight: 700; }
+
+      /* QR */
+      .qr { background: #fff; color: #111; padding-top: 10cqw; gap: 1.6cqw; }
+      .qr .qrbox { background: #fff; padding: 1.6cqw; border-radius: 2cqw; }
+      .qr .qrbox svg { width: 28cqw; height: 28cqw; display: block; }
+      .qr p { color: rgba(0,0,0,.65); font-size: 3.2cqw; }
+      .qr h3 { color: #111; }
+
+      /* big text */
+      .bigtext { background: radial-gradient(120% 120% at 50% 100%, #3d1200 0%, #000 62%); }
+      .bigtext h3 { font-size: 9.5cqw; }
+
+      /* avatar */
+      .avatar { background: #000; gap: 1.2cqw; padding-top: 10cqw; }
+      .avatar .face-wrap { position: relative; width: 34cqw; height: 34cqw; }
+      .avatar .ring { position: absolute; inset: -3cqw; border-radius: 50%; border: 1cqw solid rgba(245,165,36,.9); opacity: 0; }
+      .avatar.listening .ring { opacity: 1; animation: ringpulse 1.4s infinite; }
+      @keyframes ringpulse { 50% { transform: scale(1.07); opacity: .4; } }
+      .avatar svg.face { width: 100%; height: 100%; display: block; animation: bob 4s ease-in-out infinite; }
+      @keyframes bob { 50% { transform: translateY(-1.6cqw); } }
+      .avatar .eye { transform-origin: center; transform-box: fill-box; animation: blink 4.2s infinite; }
+      @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
+      .avatar.thinking .eye { animation: none; transform: translateY(-1.2cqw); }
+      .avatar .mouth { transition: all .25s; }
+      .avatar.speaking .mouth { animation: talk .28s infinite alternate; }
+      @keyframes talk { from { transform: scaleY(.55); } to { transform: scaleY(1.5); } }
+      .avatar .mouth { transform-origin: center; transform-box: fill-box; }
+      .avatar .dots { display: none; gap: 1.6cqw; justify-content: center; }
+      .avatar.thinking .dots { display: flex; }
+      .avatar .dots i { width: 2.4cqw; height: 2.4cqw; min-width: 8px; min-height: 8px; border-radius: 50%; background: var(--amber); animation: dotb 1s infinite; }
+      .avatar .dots i:nth-child(2) { animation-delay: .15s; } .avatar .dots i:nth-child(3) { animation-delay: .3s; }
+      @keyframes dotb { 40% { transform: translateY(-2cqw); } }
+      .avatar .bars { display: none; gap: 1cqw; align-items: flex-end; height: 5cqw; }
+      .avatar.speaking .bars { display: flex; }
+      .avatar .bars i { width: 1.4cqw; background: var(--amber); border-radius: 1cqw; animation: bar .5s infinite alternate; }
+      .avatar .bars i:nth-child(1) { height: 3cqw; } .avatar .bars i:nth-child(2) { height: 5cqw; animation-delay: .1s; }
+      .avatar .bars i:nth-child(3) { height: 2.4cqw; animation-delay: .2s; } .avatar .bars i:nth-child(4) { height: 4.4cqw; animation-delay: .05s; }
+      @keyframes bar { to { transform: scaleY(.4); } }
+      .avatar .state-line { font-size: 3.8cqw; font-weight: 650; color: rgba(255,255,255,.9); min-height: 5cqw; }
+      .avatar .state-btns { display: flex; gap: 1.8cqw; flex-wrap: wrap; justify-content: center; }
+      .avatar .state-btns button {
+        background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.3);
+        border-radius: 99px; padding: 1.4cqw 3cqw; font-size: 3cqw; font-weight: 650; min-height: 7.4cqw;
+      }
+      .avatar .state-btns button[aria-pressed="true"] { background: var(--amber); color: #111; border-color: var(--amber); }
+
+      /* ambient */
+      .ambient { background: #000; gap: 1cqw; }
+      .ambient .clock { font-size: 19cqw; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+      .ambient .date { font-size: 3.8cqw; color: rgba(255,255,255,.75); }
+      .ambient .next { font-size: 3.4cqw; color: var(--amber); font-weight: 650; }
+      .ambient .pi { font-size: 3cqw; color: rgba(255,255,255,.5); font-family: var(--mono); }
+
+      /* ---------- Controls ---------- */
+      .controls { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+      .ctl-group { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+      .ctl-group h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-dim); }
+      .ctl-group p { margin: 0 0 10px; font-size: 14px; color: var(--ink-dim); }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+      .chip {
+        background: var(--panel-2); color: var(--ink); border: 1px solid var(--line);
+        border-radius: 99px; padding: 9px 15px; font-size: 14px; font-weight: 600; min-height: 40px;
+      }
+      .chip[aria-pressed="true"] { background: var(--amber); color: #111; border-color: var(--amber); }
+      .prio-row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .prio {
+        border-radius: 12px; padding: 11px 16px; font-size: 14px; font-weight: 700; min-height: 44px;
+        border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+      }
+      .prio.urgent { background: var(--red); border-color: var(--red); color: #fff; }
+      .prio.ambient { border-style: dashed; }
+      .queue-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 24px; font-size: 14px; color: var(--ink-dim); }
+      .queue-strip .q { background: var(--panel-2); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; color: var(--ink); font-weight: 600; }
+
+      /* log */
+      .log { font-family: var(--mono); font-size: 13px; line-height: 1.7; }
+      .log .entry { padding: 7px 10px; border-radius: 8px; background: var(--panel-2); margin-bottom: 6px; word-break: break-word; }
+      .log .entry .t { color: var(--ink-dim); margin-right: 8px; }
+      .log .entry.out .dir { color: var(--amber); font-weight: 700; }
+      .log .entry.in .dir { color: var(--blue); font-weight: 700; }
+      .log .empty { color: var(--ink-dim); font-family: system-ui, sans-serif; }
+
+      /* how it runs */
+      .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+      .step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+      .step .n { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--amber); color: #111; font-weight: 800; font-size: 15px; margin-bottom: 10px; }
+      .step h3 { margin: 0 0 6px; font-size: 16px; }
+      .step p { margin: 0; font-size: 14px; color: var(--ink-dim); }
+      .step code { font-family: var(--mono); font-size: 12.5px; color: var(--ink); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+      pre {
+        background: #0d1117; color: #e6edf3; border: 1px solid var(--line); border-radius: 14px;
+        padding: 16px 18px; font-family: var(--mono); font-size: 13px; line-height: 1.65; margin: 16px 0 0;
+        white-space: pre-wrap; overflow-wrap: break-word;
+      }
+      @media (prefers-color-scheme: light) { pre { background: #171a1f; } }
+      pre .c { color: #8b949e; }
+      pre .k { color: #ff7b72; }
+      pre .s { color: #a5d6ff; }
+      .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+      .rule { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--panel); }
+      .rule b { display: block; font-size: 15px; margin-bottom: 4px; }
+      .rule p { margin: 0; font-size: 14px; color: var(--ink-dim); }
+      .rule.urgent b { color: var(--red); }
+      .rule.normal b { color: var(--amber); }
+      .rule.ambient b { color: var(--green); }
+      .fine { font-size: 13px; color: var(--ink-dim); margin-top: 36px; border-top: 1px solid var(--line); padding-top: 16px; }
+      @media (max-width: 560px) {
+        main { padding: 20px 12px 56px; }
+        .stage-shell { padding: 8px; border-radius: 14px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Muse Stage</h1>
+      <p class="lede">One fullscreen stage for the 3.5&Prime; display on the Raspberry Pi 3 B+. It knows how to show <strong>anything</strong>: an image, a timer, a card, a live page, a photo, an avatar. I push content to it with one command, <strong>display.show</strong>, and it stays up until it is answered, its time runs out, or something more urgent takes its place.</p>
+
+      <section aria-label="Interactive demo of the stage">
+        <div class="stage-shell">
+          <div class="stage-meta">
+            <span class="label">Live demo &mdash; the stage, at 480 &times; 320 proportions</span>
+            <span class="dims">muse-pi &middot; Chromium kiosk</span>
+          </div>
+          <div class="stage" id="stage" role="region" aria-label="Muse Stage display preview">
+            <div class="progress" id="progress" style="width:0%"></div>
+            <div class="topbar">
+              <span class="badge ambient" id="prioBadge"><span class="dot"></span><span id="prioText">AMBIENT</span></span>
+              <span id="stageTitle">Ambient</span>
+              <button class="dismiss" id="dismissBtn" type="button" aria-label="Dismiss and return to ambient">&#10005; Dismiss</button>
+            </div>
+            <div class="stage-body" id="stageBody"></div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="ctl-group">
+            <h3>Show on stage</h3>
+            <p>Each one is a content type the stage knows how to render. Pick one and it goes up now.</p>
+            <div class="chips" id="typeChips" role="group" aria-label="Content types"></div>
+          </div>
+
+          <div class="ctl-group">
+            <h3>Priority &mdash; how display.show decides</h3>
+            <p>Urgent interrupts whatever is showing. Normal queues behind it. Ambient is what fills the gaps.</p>
+            <div class="prio-row">
+              <button class="prio urgent" id="urgentBtn" type="button">Urgent: delivery at the door</button>
+              <button class="prio" id="queueBtn" type="button">Normal: queue the next meeting</button>
+              <button class="prio ambient" id="ambientBtn" type="button">Back to ambient</button>
+            </div>
+            <div class="queue-strip" id="queueStrip" aria-live="polite"><span>Queue: empty &mdash; nothing waiting.</span></div>
+          </div>
+
+          <div class="ctl-group">
+            <h3>What travels between the Pi and Muse</h3>
+            <p>Every <code>display.show</code> I send, and every tap that comes back through <code>send-user-msg</code>. The screen is two-way.</p>
+            <div class="log" id="log"><div class="empty">Nothing yet. Show something, or tap a button on the stage.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="How it runs on the Pi">
+        <h2>How it runs on the Pi</h2>
+        <p class="section-note">No app per idea. The stage is built once, and everything else is just content pushed to it.</p>
+        <div class="steps">
+          <div class="step"><span class="n">1</span><h3>Boot straight into the stage</h3><p>The Pi starts Chromium in kiosk mode, fullscreen, no desktop, no mouse cursor. The stage page is the whole screen, 480 &times; 320.</p></div>
+          <div class="step"><span class="n">2</span><h3>One command shows anything</h3><p><code>display.show</code> takes the content, how long to keep it up, and how urgent it is. HTML, image, text, video, web page, timer, QR, checklist, chart, split screen. If it can be a web page, it can be on the desk.</p></div>
+          <div class="step"><span class="n">3</span><h3>Urgent interrupts, normal queues</h3><p>A finished print or a delivery at the door cuts in immediately. Everyday stuff waits its turn in a queue. Nothing is lost, nothing fights for the screen.</p></div>
+          <div class="step"><span class="n">4</span><h3>Ambient fills the gaps</h3><p>When the queue is empty, the stage falls back to photos, the clock and Pi status, rotating quietly until something needs the screen.</p></div>
+          <div class="step"><span class="n">5</span><h3>Taps come back to Muse</h3><p>Tap to dismiss, or tap a button to answer. The tap returns via <code>musegadget send-user-msg</code>, so a button on the screen is a reply in our chat.</p></div>
+          <div class="step"><span class="n">6</span><h3>The avatar is just content too</h3><p>The animated face is an HTML page on the stage, with idle, listening, thinking and speaking states. Later, <code>voice-call --live</code> with the wake word drives those states for real.</p></div>
+        </div>
+
+        <pre><span class="c"># what I run on the Pi (or send from the Muse app) — three examples</span>
+<span class="k">display.show</span> --type timer --title <span class="s">"Asado"</span> --minutes 12 --priority normal
+<span class="k">display.show</span> --type image --file <span class="s">"godot-shot.png"</span> --duration 30s --priority normal
+<span class="k">display.show</span> --type big-text --text <span class="s">"Delivery at the door"</span> --priority urgent
+
+<span class="c"># a tap on the screen comes back as a message to Muse</span>
+musegadget send-user-msg <span class="s">"Stage: delivery — let them in"</span></pre>
+
+        <div class="rules">
+          <div class="rule urgent"><b>Urgent</b><p>Interrupts immediately and stays until answered: a finished print, a delivery, an Aave health-factor alert.</p></div>
+          <div class="rule normal"><b>Normal</b><p>Queues in order and shows for its duration: a timer, a meeting card, a screenshot, a checklist.</p></div>
+          <div class="rule ambient"><b>Ambient</b><p>Only when nothing else is showing: photos, the clock, next up, Pi temperature and load.</p></div>
+        </div>
+      </section>
+
+      <p class="fine">Demo note: the content here is sample content made for this preview. The Godot shot is a stand-in render, the cat and asado pictures are illustrations standing in for real photos, and the Zomboid server status is sample data. On the real Pi, the same stage shows your actual screenshots, photos and live status.</p>
+    </main>
+
+    <script>
+      /* Self-contained QR encoder (byte mode, error-correction level M,
+         versions 1-10) so QR content renders fully offline on the Pi,
+         with no library and no network. Returns an inline SVG string. */
+      function qrSvg(text, label) {
+        "use strict";
+        // ECC M block table per version: [ecCodewordsPerBlock, [[blocks, dataCodewordsPerBlock], ...]]
+        var BLOCKS = [null,
+          [10, [[1, 16]]], [16, [[1, 28]]], [26, [[1, 44]]], [18, [[2, 32]]],
+          [24, [[2, 43]]], [16, [[4, 27]]], [18, [[4, 31]]],
+          [22, [[2, 38], [2, 39]]], [22, [[3, 36], [2, 37]]], [26, [[4, 43], [1, 44]]]
+        ];
+        var ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
+                     [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+        var REMAINDER = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
+
+        // Galois field GF(256), primitive polynomial 0x11D
+        var EXP = [], LOG = [], gx = 1, i;
+        for (i = 0; i < 255; i++) { EXP[i] = gx; LOG[gx] = i; gx <<= 1; if (gx & 0x100) gx ^= 0x11d; }
+        function gfMul(a, b) { return a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0; }
+        function rsEc(data, ecLen) {
+          var gen = [1], a, b;
+          for (a = 0; a < ecLen; a++) {
+            var next = new Array(gen.length + 1).fill(0);
+            for (b = 0; b < gen.length; b++) {
+              next[b] ^= gen[b];
+              next[b + 1] ^= gfMul(gen[b], EXP[a]);
+            }
+            gen = next;
+          }
+          var msg = data.concat(new Array(ecLen).fill(0));
+          for (a = 0; a < data.length; a++) {
+            var coef = msg[a];
+            if (coef) for (b = 0; b < gen.length; b++) msg[a + b] ^= gfMul(gen[b], coef);
+          }
+          return msg.slice(data.length);
+        }
+
+        // UTF-8 bytes, then pick the smallest version that fits
+        var utf8 = unescape(encodeURIComponent(text)), bytes = [];
+        for (i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i));
+        function dataCapacity(v) {
+          return BLOCKS[v][1].reduce(function (s, g) { return s + g[0] * g[1]; }, 0);
+        }
+        var version = 0, v;
+        for (v = 1; v <= 10; v++) {
+          if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= dataCapacity(v) * 8) { version = v; break; }
+        }
+        if (!version) throw new Error("QR text too long");
+
+        // Bitstream: mode, length, data, terminator, pad bytes
+        var bits = [];
+        function pushBits(val, len) { for (var k = len - 1; k >= 0; k--) bits.push((val >>> k) & 1); }
+        pushBits(0x4, 4);
+        pushBits(bytes.length, version < 10 ? 8 : 16);
+        bytes.forEach(function (b) { pushBits(b, 8); });
+        var capBits = dataCapacity(version) * 8;
+        pushBits(0, Math.min(4, capBits - bits.length));
+        while (bits.length % 8) bits.push(0);
+        for (var pad = 0xec; bits.length < capBits; pad ^= 0xec ^ 0x11) pushBits(pad, 8);
+        var dataCw = [];
+        for (i = 0; i < bits.length; i += 8) {
+          var cw = 0;
+          for (var k2 = 0; k2 < 8; k2++) cw = (cw << 1) | bits[i + k2];
+          dataCw.push(cw);
+        }
+
+        // Split into blocks, compute ECC, interleave
+        var ecLen = BLOCKS[version][0], blocks = [], pos = 0;
+        BLOCKS[version][1].forEach(function (g) {
+          for (var b = 0; b < g[0]; b++) {
+            var block = dataCw.slice(pos, pos + g[1]);
+            pos += g[1];
+            blocks.push({ data: block, ec: rsEc(block, ecLen) });
+          }
+        });
+        var codewords = [], maxData = Math.max.apply(null, blocks.map(function (b) { return b.data.length; }));
+        for (i = 0; i < maxData; i++) blocks.forEach(function (b) { if (i < b.data.length) codewords.push(b.data[i]); });
+        for (i = 0; i < ecLen; i++) blocks.forEach(function (b) { codewords.push(b.ec[i]); });
+
+        function maskBit(mask, cx, cy) {
+          var r = cy, c = cx;
+          switch (mask) {
+            case 0: return (r + c) % 2 === 0;
+            case 1: return r % 2 === 0;
+            case 2: return c % 3 === 0;
+            case 3: return (r + c) % 3 === 0;
+            case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+            case 5: return (r * c) % 2 + (r * c) % 3 === 0;
+            case 6: return ((r * c) % 2 + (r * c) % 3) % 2 === 0;
+            default: return ((r + c) % 2 + (r * c) % 3) % 2 === 0;
+          }
+        }
+
+        function buildMatrix(mask) {
+          var n = 17 + 4 * version, mod = [], func = [], xx, yy;
+          for (yy = 0; yy < n; yy++) { mod.push(new Array(n).fill(null)); func.push(new Array(n).fill(false)); }
+          function set(cx, cy, val) {
+            if (cx >= 0 && cx < n && cy >= 0 && cy < n) { mod[cy][cx] = val; func[cy][cx] = true; }
+          }
+          // Finder patterns with separators
+          [[3, 3], [n - 4, 3], [3, n - 4]].forEach(function (ctr) {
+            for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+              var d = Math.max(Math.abs(dx), Math.abs(dy));
+              set(ctr[0] + dx, ctr[1] + dy, d !== 2 && d !== 4);
+            }
+          });
+          // Alignment patterns (skipping the three finder corners)
+          var centers = ALIGN[version], first = centers[0], last = centers[centers.length - 1];
+          centers.forEach(function (cy) {
+            centers.forEach(function (cx) {
+              if ((cx === first && cy === first) || (cx === first && cy === last) || (cx === last && cy === first)) return;
+              for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
+                set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+              }
+            });
+          });
+          // Timing patterns
+          for (xx = 0; xx < n; xx++) {
+            if (mod[6][xx] === null) set(xx, 6, xx % 2 === 0);
+            if (mod[xx][6] === null) set(6, xx, xx % 2 === 0);
+          }
+          // Reserve format-information cells; dark module
+          for (xx = 0; xx <= 5; xx++) { set(8, xx, false); set(xx, 8, false); }
+          set(8, 7, false); set(8, 8, false); set(7, 8, false);
+          for (xx = 0; xx < 8; xx++) set(n - 1 - xx, 8, false);
+          for (xx = 0; xx < 7; xx++) set(8, n - 1 - xx, false);
+          set(8, n - 8, true);
+          // Version information (versions 7 and up)
+          if (version >= 7) {
+            var rem = version, a;
+            for (a = 0; a < 12; a++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+            var vbits = (version << 12) | rem;
+            for (a = 0; a < 18; a++) {
+              var bit = ((vbits >>> a) & 1) === 1;
+              set(n - 11 + (a % 3), Math.floor(a / 3), bit);
+              set(Math.floor(a / 3), n - 11 + (a % 3), bit);
+            }
+          }
+          // Data placement, zigzag from the bottom right, masked
+          var totalBits = codewords.length * 8 + REMAINDER[version], idx = 0;
+          for (var right = n - 1; right >= 1; right -= 2) {
+            if (right === 6) right = 5;
+            for (var vert = 0; vert < n; vert++) {
+              for (var jj = 0; jj < 2; jj++) {
+                var cx = right - jj;
+                var cy = ((right + 1) & 2) === 0 ? n - 1 - vert : vert;
+                if (!func[cy][cx]) {
+                  var bit2 = idx < codewords.length * 8 &&
+                    ((codewords[idx >>> 3] >>> (7 - (idx & 7))) & 1) === 1;
+                  if (maskBit(mask, cx, cy)) bit2 = !bit2;
+                  mod[cy][cx] = bit2;
+                  idx++;
+                }
+              }
+            }
+          }
+          // Format information: ECC level M indicator is 00, then the mask
+          var fdata = mask, frem = fdata, f;
+          for (f = 0; f < 10; f++) frem = (frem << 1) ^ (((frem >>> 9) & 1) * 0x537);
+          var fbits = ((fdata << 10) | frem) ^ 0x5412;
+          function fbit(k3) { return ((fbits >>> k3) & 1) === 1; }
+          for (f = 0; f <= 5; f++) set(8, f, fbit(f));
+          set(8, 7, fbit(6)); set(8, 8, fbit(7)); set(7, 8, fbit(8));
+          for (f = 9; f < 15; f++) set(14 - f, 8, fbit(f));
+          for (f = 0; f < 8; f++) set(n - 1 - f, 8, fbit(f));
+          for (f = 8; f < 15; f++) set(8, n - 15 + f, fbit(f));
+          set(8, n - 8, true);
+          return mod;
+        }
+
+        // Mask penalty scoring (the four standard rules), lowest wins
+        function penalty(m) {
+          var n = m.length, score = 0, xx, yy, dark = 0;
+          function runScore(line) {
+            var s = 0, run = 1, k;
+            for (k = 1; k <= line.length; k++) {
+              if (k < line.length && line[k] === line[k - 1]) run++;
+              else { if (run >= 5) s += 3 + (run - 5); run = 1; }
+            }
+            return s;
+          }
+          function finderLike(line) {
+            var s = 0, k, pat;
+            for (k = 0; k + 11 <= line.length; k++) {
+              pat = line.slice(k, k + 11).map(function (b) { return b ? 1 : 0; }).join("");
+              if (pat === "00001011101" || pat === "10111010000") s += 40;
+            }
+            return s;
+          }
+          for (yy = 0; yy < n; yy++) {
+            var col = m.map(function (row) { return row[yy]; });
+            score += runScore(m[yy]) + runScore(col) + finderLike(m[yy]) + finderLike(col);
+            for (xx = 0; xx < n; xx++) {
+              if (m[yy][xx]) dark++;
+              if (xx < n - 1 && yy < n - 1 &&
+                  m[yy][xx] === m[yy][xx + 1] && m[yy][xx] === m[yy + 1][xx] && m[yy][xx] === m[yy + 1][xx + 1]) score += 3;
+            }
+          }
+          score += Math.floor(Math.abs(dark * 100 / (n * n) - 50) / 5) * 10;
+          return score;
+        }
+
+        var best = null, bestScore = Infinity, mask;
+        for (mask = 0; mask < 8; mask++) {
+          var candidate = buildMatrix(mask), s = penalty(candidate);
+          if (s < bestScore) { bestScore = s; best = candidate; }
+        }
+
+        // Render as SVG with a 4-module quiet zone, merging horizontal runs
+        var n = best.length, d = "", xx, yy;
+        for (yy = 0; yy < n; yy++) {
+          xx = 0;
+          while (xx < n) {
+            if (!best[yy][xx]) { xx++; continue; }
+            var start = xx;
+            while (xx < n && best[yy][xx]) xx++;
+            d += "M" + start + " " + yy + "h" + (xx - start) + "v1h" + (start - xx) + "z";
+          }
+        }
+        return '<svg viewBox="-4 -4 ' + (n + 8) + " " + (n + 8) + '" role="img" aria-label="' + label +
+          '" shape-rendering="crispEdges"><rect x="-4" y="-4" width="' + (n + 8) + '" height="' + (n + 8) +
+          '" fill="#ffffff"/><path d="' + d + '" fill="#111111"/></svg>';
+      }
+    </script>
+    <script>
+      (function () {
+        "use strict";
+        var stageBody = document.getElementById("stageBody");
+        var stageTitle = document.getElementById("stageTitle");
+        var prioBadge = document.getElementById("prioBadge");
+        var prioText = document.getElementById("prioText");
+        var progress = document.getElementById("progress");
+        var logEl = document.getElementById("log");
+        var queueStrip = document.getElementById("queueStrip");
+        var chipsEl = document.getElementById("typeChips");
+
+        var TYPES = [
+          { id: "image",     label: "Fullscreen image", title: "Godot build",        dur: 30 },
+          { id: "timer",     label: "12-min timer",     title: "Asado timer",        dur: 0  },
+          { id: "meeting",   label: "Next meeting",     title: "Next meeting",       dur: 60 },
+          { id: "server",    label: "Zomboid server",   title: "Zomboid server",     dur: 0  },
+          { id: "photo",     label: "Photo",            title: "Photo",              dur: 20 },
+          { id: "avatar",    label: "Avatar",           title: "Fred — avatar",      dur: 0  },
+          { id: "split",     label: "Split screen",     title: "Split screen",       dur: 30 },
+          { id: "checklist", label: "Checklist",        title: "Checklist",          dur: 0  },
+          { id: "chart",     label: "Chart",            title: "Pi temperature",     dur: 30 },
+          { id: "qr",        label: "QR code",          title: "Join the server",    dur: 45 },
+          { id: "bigtext",   label: "Big text",         title: "Big text",           dur: 20 }
+        ];
+        var queue = [];
+        var current = null;      // {id, priority, startedAt, dur}
+        var timerInt = null, expireInt = null, ambientInt = null, serverInt = null;
+        var timerLeft = 12 * 60, timerRunning = false;
+        var avatarState = "idle";
+        var ambientPage = 0;
+        var serverCheckedAgo = 4, serverUptime = 6 * 3600 + 42 * 60;
+
+        function nowTime() {
+          return new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+        }
+        function log(dir, text) {
+          var empty = logEl.querySelector(".empty");
+          if (empty) empty.remove();
+          var div = document.createElement("div");
+          div.className = "entry " + dir;
+          var t = document.createElement("span"); t.className = "t"; t.textContent = nowTime();
+          var d = document.createElement("span"); d.className = "dir"; d.textContent = dir === "out" ? "Muse → Pi" : "Pi → Muse";
+          div.appendChild(t); div.appendChild(d); div.appendChild(document.createTextNode("  " + text));
+          logEl.insertBefore(div, logEl.firstChild);
+          while (logEl.children.length > 8) logEl.removeChild(logEl.lastChild);
+        }
+        function fmtClock(d) {
+          return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+        }
+        function fmtDate(d) {
+          return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Argentina/Buenos_Aires" });
+        }
+        function mmss(s) {
+          var m = Math.floor(s / 60), r = s % 60;
+          return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+        }
+        function clearTimers() {
+          [timerInt, expireInt, ambientInt, serverInt].forEach(function (x) { if (x) clearInterval(x); });
+          timerInt = expireInt = ambientInt = serverInt = null;
+          progress.style.width = "0%";
+        }
+        function setBadge(priority, label) {
+          prioBadge.className = "badge " + (priority === "urgent" ? "urgent" : priority === "normal" ? "normal" : "ambient");
+          prioText.textContent = label || priority.toUpperCase();
+        }
+        function renderQueue() {
+          if (!queue.length) { queueStrip.innerHTML = "<span>Queue: empty &mdash; nothing waiting.</span>"; return; }
+          queueStrip.innerHTML = "<span>Queue:</span>" + queue.map(function (q) {
+            var t = TYPES.find(function (x) { return x.id === q; });
+            return '<span class="q">' + (t ? t.label : q) + "</span>";
+          }).join("");
+        }
+        function markChip(id) {
+          chipsEl.querySelectorAll(".chip").forEach(function (c) {
+            c.setAttribute("aria-pressed", c.dataset.type === id ? "true" : "false");
+          });
+        }
+
+        /* ---------- content renderers ---------- */
+        function avatarSVG() {
+          return '<svg class="face" viewBox="0 0 200 200" aria-hidden="true">'
+            + '<circle cx="100" cy="100" r="92" fill="#f5a524"/>'
+            + '<circle cx="100" cy="100" r="92" fill="none" stroke="#d18a12" stroke-width="4"/>'
+            + '<ellipse class="eye" cx="68" cy="88" rx="13" ry="17" fill="#17120a"/>'
+            + '<ellipse class="eye" cx="132" cy="88" rx="13" ry="17" fill="#17120a"/>'
+            + '<circle cx="72" cy="82" r="4" fill="#fff"/><circle cx="136" cy="82" r="4" fill="#fff"/>'
+            + '<ellipse cx="100" cy="122" rx="10" ry="6" fill="#17120a" opacity=".25"/>'
+            + '<path class="mouth" d="M72 138 Q100 162 128 138" fill="none" stroke="#17120a" stroke-width="7" stroke-linecap="round"/>'
+            + '</svg>';
+        }
+        var AVATAR_LINES = {
+          idle: "Ready. Say \u201cHey Muse\u201d, or tap a state below.",
+          listening: "Listening\u2026",
+          thinking: "Thinking\u2026",
+          speaking: "\u201cThe asado timer has twelve minutes left.\u201d"
+        };
+        function renderAvatar() {
+          stageBody.innerHTML =
+            '<div class="st avatar ' + avatarState + '" id="avatarBox">'
+            + '<div class="face-wrap"><div class="ring"></div>' + avatarSVG() + "</div>"
+            + '<div class="dots"><i></i><i></i><i></i></div>'
+            + '<div class="bars"><i></i><i></i><i></i><i></i></div>'
+            + '<div class="state-line">' + AVATAR_LINES[avatarState] + "</div>"
+            + '<div class="state-btns">'
+            + ["idle", "listening", "thinking", "speaking"].map(function (s) {
+                return '<button type="button" data-avatar="' + s + '" aria-pressed="' + (avatarState === s) + '">' + s[0].toUpperCase() + s.slice(1) + "</button>";
+              }).join("")
+            + "</div></div>";
+        }
+        function render(type) {
+          clearTimers();
+          var html = "";
+          if (type === "image") {
+            html = '<div class="full-img"><img src="assets/godot-shot.webp" alt="Pixel-art platformer screenshot: an explorer jumping between stone platforms in a sunset canyon">'
+              + '<div class="cap">Latest Godot build &mdash; canyon level<small>Fullscreen image &middot; sent by Fred, just now</small></div></div>';
+          } else if (type === "timer") {
+            html = '<div class="st timer"><div class="kicker">Asado &middot; quincho</div>'
+              + '<div class="digits" id="timerDigits">' + mmss(timerLeft) + "</div>"
+              + '<div class="sub" id="timerSub">Tap start, then flip the meat at the halfway mark.</div>'
+              + '<div class="actions"><button class="btn amber" type="button" data-act="timer-start">Start</button>'
+              + '<button class="btn ghost" type="button" data-act="timer-plus">+1 min</button>'
+              + '<button class="btn ghost" type="button" data-act="timer-reset">Reset</button></div></div>';
+          } else if (type === "meeting") {
+            html = '<div class="st card"><div class="kicker">Next meeting</div>'
+              + '<h3>ShipBA 2.0 &mdash; jury</h3>'
+              + '<div class="when">Sunday, Dec 13 &middot; 9:00&ndash;20:00</div>'
+              + '<p>Huerta Coworking, Humboldt &middot; your pitch block is 18:30&ndash;20:00.</p>'
+              + '<div class="actions"><button class="btn amber" type="button" data-act="meeting-ok">Got it</button>'
+              + '<button class="btn ghost" type="button" data-act="meeting-remind">Remind me in 1 h</button></div></div>';
+          } else if (type === "server") {
+            html = '<div class="st server">'
+              + '<h3>Fefo and Tranza Motorhome</h3>'
+              + '<div class="row"><span>Status</span><b class="ok">&#9679; Online</b></div>'
+              + '<div class="row"><span>Players</span><b>2 / 4 &mdash; fefolina, tranza</b></div>'
+              + '<div class="row"><span>Uptime</span><b id="serverUptime">6 h 42 m</b></div>'
+              + '<div class="row"><span>Address</span><span class="addr">170.23.46.172:27115</span></div>'
+              + '<div class="row"><span>Last checked</span><b id="serverChecked">4 s ago</b></div>'
+              + '<div class="actions"><button class="btn ghost" type="button" data-act="server-restart">Ask Fred to restart</button>'
+              + '<button class="btn ghost" type="button" data-act="server-ok">Looks good</button></div></div>';
+            serverInt = setInterval(function () {
+              serverCheckedAgo += 5; serverUptime += 5;
+              var c = document.getElementById("serverChecked"), u = document.getElementById("serverUptime");
+              if (c) c.textContent = serverCheckedAgo + " s ago";
+              if (u) u.textContent = Math.floor(serverUptime / 3600) + " h " + Math.floor((serverUptime % 3600) / 60) + " m";
+              if (serverCheckedAgo >= 30) serverCheckedAgo = 0;
+            }, 5000);
+          } else if (type === "photo") {
+            html = '<div class="full-img"><img src="assets/tony.webp" alt="Watercolor illustration of a tabby cat sitting on a sunny windowsill">'
+              + '<div class="cap">Tony, la chiquita<small>Photo &middot; sample art standing in for a real photo</small></div></div>';
+          } else if (type === "avatar") {
+            renderAvatar(); return;
+          } else if (type === "split") {
+            html = '<div class="split"><img src="assets/asado.webp" alt="Gouache illustration of steaks and sausages grilling over coals at sunset">'
+              + '<div class="side"><div class="kicker">Tonight &middot; 19:00</div><h3>Asado sunset</h3>'
+              + "<p>Bruno, Lali and Anto. Quincho, third floor. The timer is already running.</p>"
+              + '<div class="actions"><button class="btn amber" type="button" data-act="split-timer">Show the timer</button></div></div></div>';
+          } else if (type === "checklist") {
+            html = '<div class="st check"><div class="kicker">Shared with Anto</div><h3>Shopping list</h3>'
+              + "<ul>"
+              + ["Fawna 7.5 kg — Tony's food", "Fernet Branca 1 L", "Coca 2 L", "Carbón for the quincho"]
+                .map(function (item, i) {
+                  return '<li data-item="' + i + '"><button type="button" data-act="check" data-i="' + i + '"><span class="box"></span><span>' + item + "</span></button></li>";
+                }).join("")
+              + "</ul>"
+              + '<div class="actions"><button class="btn amber" type="button" data-act="list-send">Send list to Fred</button></div></div>';
+          } else if (type === "chart") {
+            var vals = [41, 44, 43, 47, 52, 49, 46, 45, 48, 51, 47, 46];
+            var max = 60, W = 440, H = 150, bw = 26, gap = 8;
+            var bars = vals.map(function (v, i) {
+              var h = Math.round((v / max) * H), x = 8 + i * (bw + gap), y = H - h + 20;
+              return '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + (v >= 50 ? "#ff6b35" : "#f5a524") + '"/>'
+                + '<text class="val" x="' + (x + bw / 2) + '" y="' + (y - 5) + '" text-anchor="middle">' + v + "°</text>";
+            }).join("");
+            html = '<div class="st chart"><div class="kicker">Pi status &middot; sample data</div><h3>CPU temperature, last 12 h</h3>'
+              + '<svg viewBox="0 0 460 190" role="img" aria-label="Bar chart of Pi CPU temperature over the last 12 hours, between 41 and 52 degrees">' + bars
+              + '<text class="axis" x="8" y="185">12 h ago</text><text class="axis" x="452" y="185" text-anchor="end">now</text></svg>'
+              + '<p>Peaks while the stage renders the avatar. Under 55&deg;C is fine on a 3 B+.</p></div>';
+          } else if (type === "qr") {
+            html = '<div class="st qr"><div class="kicker" style="color:#b26a00">Scan to join</div><h3>Fefo and Tranza Motorhome</h3>'
+              + '<div class="qrbox" id="qrbox"></div>'
+              + '<p>170.23.46.172:27115 &middot; Project Zomboid</p></div>';
+          } else if (type === "bigtext") {
+            html = '<div class="st bigtext"><div class="kicker">Now</div><h3>&iexcl;El asado est&aacute; listo!</h3>'
+              + '<p>Quincho, third floor &middot; Bruno, Lali and Anto are already up there.</p>'
+              + '<div class="actions"><button class="btn amber" type="button" data-act="bigtext-ok">On my way</button></div></div>';
+          }
+          stageBody.innerHTML = html;
+          if (type === "qr") {
+            var box = document.getElementById("qrbox");
+            if (box) {
+              box.innerHTML = qrSvg(
+                "Fefo and Tranza Motorhome — Project Zomboid — 170.23.46.172:27115",
+                "QR code: Fefo and Tranza Motorhome, Project Zomboid server 170.23.46.172:27115"
+              );
+            }
+          }
+        }
+
+        /* ---------- ambient ---------- */
+        function renderAmbient() {
+          clearTimers();
+          current = null;
+          markChip(null);
+          setBadge("ambient", "AMBIENT");
+          stageTitle.textContent = "Ambient";
+          var d = new Date();
+          if (ambientPage === 0) {
+            stageBody.innerHTML = '<div class="st ambient"><div class="clock">' + fmtClock(d) + "</div>"
+              + '<div class="date">' + fmtDate(d) + "</div>"
+              + '<div class="next">Next up: ShipBA 2.0 jury &middot; Sunday 9:00</div>'
+              + '<div class="pi">muse-pi &middot; 47&deg;C &middot; load 0.42 &middot; WiFi 5 GHz</div></div>';
+          } else {
+            stageBody.innerHTML = '<div class="full-img"><img src="assets/tony.webp" alt="Watercolor illustration of a tabby cat sitting on a sunny windowsill">'
+              + '<div class="cap">Tony, la chiquita<small>Ambient photo &middot; rotating with the clock</small></div></div>';
+          }
+          ambientInt = setInterval(function () {
+            ambientPage = (ambientPage + 1) % 2;
+            if (current === null) renderAmbientKeep();
+          }, 8000);
+          function renderAmbientKeep() {
+            var dd = new Date();
+            if (ambientPage === 0) {
+              stageBody.innerHTML = '<div class="st ambient"><div class="clock">' + fmtClock(dd) + "</div>"
+                + '<div class="date">' + fmtDate(dd) + "</div>"
+                + '<div class="next">Next up: ShipBA 2.0 jury &middot; Sunday 9:00</div>'
+                + '<div class="pi">muse-pi &middot; 47&deg;C &middot; load 0.42 &middot; WiFi 5 GHz</div></div>';
+            } else {
+              stageBody.innerHTML = '<div class="full-img"><img src="assets/tony.webp" alt="Watercolor illustration of a tabby cat sitting on a sunny windowsill">'
+                + '<div class="cap">Tony, la chiquita<small>Ambient photo &middot; rotating with the clock</small></div></div>';
+            }
+          }
+        }
+
+        /* ---------- show / queue / dismiss ---------- */
+        function show(type, priority, opts) {
+          opts = opts || {};
+          var t = TYPES.find(function (x) { return x.id === type; });
+          if (!t) return;
+          if (priority === "normal" && current && !opts.force) {
+            queue.push(type);
+            renderQueue();
+            log("out", 'display.show --type ' + type + ' --priority normal  → queued (' + queue.length + " waiting)");
+            return;
+          }
+          if (priority === "urgent") queue = [];
+          current = { id: type, priority: priority, startedAt: Date.now(), dur: t.dur };
+          renderQueue();
+          render(type);
+          markChip(type);
+          setBadge(priority, priority === "urgent" ? "URGENT" : "NORMAL");
+          stageTitle.textContent = t.title;
+          log("out", "display.show --type " + type + " --priority " + priority + (t.dur ? " --duration " + t.dur + "s" : " --until dismissed"));
+          if (t.dur) {
+            expireInt = setInterval(function () {
+              var left = t.dur - (Date.now() - current.startedAt) / 1000;
+              progress.style.width = Math.max(0, (left / t.dur) * 100) + "%";
+              if (left <= 0) { dismiss("time ran out"); }
+            }, 250);
+          }
+        }
+        function dismiss(reason) {
+          if (!current && reason !== "manual") return;
+          if (current) log("in", 'send-user-msg "Stage: dismissed ' + current.id + " (" + reason + ')"');
+          if (queue.length) {
+            var next = queue.shift();
+            show(next, "normal", { force: true });
+          } else {
+            renderAmbient();
+          }
+        }
+        function showUrgent() {
+          queue = [];
+          current = { id: "urgent", priority: "urgent", startedAt: Date.now(), dur: 0 };
+          clearTimers();
+          renderQueue();
+          markChip(null);
+          setBadge("urgent", "URGENT");
+          stageTitle.textContent = "Delivery";
+          stageBody.innerHTML = '<div class="st card" style="background:linear-gradient(160deg,#3a0d0d,#0a0202 70%)"><div class="kicker" style="color:#ff8a80">Urgent &middot; interrupts everything</div>'
+            + "<h3>Delivery at the door</h3>"
+            + '<p>Bacope water dispenser &middot; courier is downstairs. Delivery code: <b>PERSONA</b>.</p>'
+            + '<div class="actions"><button class="btn red" type="button" data-act="delivery-in">Let them in</button>'
+            + '<button class="btn ghost" type="button" data-act="delivery-leave">Leave it at the door</button></div></div>';
+          log("out", 'display.show --type big-text --text "Delivery at the door" --priority urgent');
+        }
+
+        /* ---------- wiring ---------- */
+        TYPES.forEach(function (t) {
+          var b = document.createElement("button");
+          b.type = "button"; b.className = "chip"; b.dataset.type = t.id;
+          b.setAttribute("aria-pressed", "false");
+          b.textContent = t.label;
+          b.addEventListener("click", function () { show(t.id, "normal", { force: true }); });
+          chipsEl.appendChild(b);
+        });
+        document.getElementById("urgentBtn").addEventListener("click", showUrgent);
+        document.getElementById("queueBtn").addEventListener("click", function () { show("meeting", "normal"); });
+        document.getElementById("ambientBtn").addEventListener("click", function () { queue = []; renderQueue(); renderAmbient(); });
+        document.getElementById("dismissBtn").addEventListener("click", function () { dismiss("tapped dismiss"); });
+
+        stageBody.addEventListener("click", function (e) {
+          var av = e.target.closest("[data-avatar]");
+          if (av) {
+            avatarState = av.dataset.avatar;
+            renderAvatar();
+            log("in", 'send-user-msg "Stage: avatar → ' + avatarState + '"');
+            return;
+          }
+          var btn = e.target.closest("[data-act]");
+          if (!btn) return;
+          var act = btn.dataset.act;
+          if (act === "timer-start") {
+            timerRunning = !timerRunning;
+            btn.textContent = timerRunning ? "Pause" : "Start";
+            if (timerRunning) {
+              timerInt = setInterval(function () {
+                if (timerLeft > 0) {
+                  timerLeft--;
+                  var d = document.getElementById("timerDigits");
+                  if (d) d.textContent = mmss(timerLeft);
+                  if (timerLeft === 0) {
+                    clearInterval(timerInt); timerRunning = false;
+                    timerLeft = 12 * 60;
+                    log("in", 'send-user-msg "Stage: asado timer finished"');
+                    show("bigtext", "urgent", { force: true });
+                  }
+                }
+              }, 1000);
+            } else if (timerInt) { clearInterval(timerInt); timerInt = null; }
+            log("in", 'send-user-msg "Stage: timer ' + (timerRunning ? "started" : "paused") + " at " + mmss(timerLeft) + '"');
+          } else if (act === "timer-plus") {
+            timerLeft += 60;
+            var d2 = document.getElementById("timerDigits");
+            if (d2) d2.textContent = mmss(timerLeft);
+          } else if (act === "timer-reset") {
+            timerLeft = 12 * 60; timerRunning = false;
+            if (timerInt) { clearInterval(timerInt); timerInt = null; }
+            render("timer");
+          } else if (act === "meeting-ok") { log("in", 'send-user-msg "Stage: meeting — got it, ShipBA Sunday 9:00"'); dismiss("answered"); }
+          else if (act === "meeting-remind") { log("in", 'send-user-msg "Stage: meeting — remind me in 1 hour"'); dismiss("answered"); }
+          else if (act === "server-restart") { log("in", 'send-user-msg "Stage: please restart the Zomboid server"'); }
+          else if (act === "server-ok") { log("in", 'send-user-msg "Stage: server looks good"'); dismiss("answered"); }
+          else if (act === "split-timer") { show("timer", "normal", { force: true }); }
+          else if (act === "check") {
+            var li = btn.closest("li");
+            li.classList.toggle("done");
+            var box = btn.querySelector(".box");
+            box.textContent = li.classList.contains("done") ? "✓" : "";
+            log("in", 'send-user-msg "Stage: checklist — ' + btn.querySelector("span:last-child").textContent + (li.classList.contains("done") ? " ✓" : " (unchecked)") + '"');
+          } else if (act === "list-send") { log("in", 'send-user-msg "Stage: shopping list sent to Fred"'); }
+          else if (act === "delivery-in") { log("in", 'send-user-msg "Stage: delivery — let them in"'); dismiss("answered"); }
+          else if (act === "delivery-leave") { log("in", 'send-user-msg "Stage: delivery — leave it at the door"'); dismiss("answered"); }
+          else if (act === "bigtext-ok") { log("in", 'send-user-msg "Stage: on my way to the quincho"'); dismiss("answered"); }
+        });
+
+        renderAmbient();
+        log("out", "display.show --type ambient --priority ambient  → clock + photos until something needs the screen");
+      })();
+    </script>
+  </body>
+</html>

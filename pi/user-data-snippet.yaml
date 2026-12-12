@@ -1,0 +1,9 @@
+# Muse Pi zero-touch: APPEND these lines to the END of the existing user-data
+# file on the boot partition. Do NOT replace the file: the lines Imager/Grok
+# already wrote there (hostname, user, WiFi in network-config, SSH) must stay.
+# If a top-level "runcmd:" key already exists in user-data, merge these list
+# items into it instead of adding a second runcmd key.
+runcmd:
+  - mkdir -p /opt/muse-pi-setup /opt/muse-stage
+  - for d in /boot/firmware /boot; do if [ -d "$d/muse-stage" ]; then cp "$d/muse-stage/setup-muse-pi.sh" /opt/muse-pi-setup/; cp "$d/muse-stage/stage.html" /opt/muse-pi-setup/; cp "$d/muse-stage/display-show" /opt/muse-pi-setup/; fi; done
+  - bash /opt/muse-pi-setup/setup-muse-pi.sh

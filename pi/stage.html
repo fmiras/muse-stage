@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Stage</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#000; color:#fff;
+    font-family: system-ui, sans-serif; overflow:hidden; }
+  #stage { position:fixed; inset:0; display:flex; align-items:center;
+    justify-content:center; flex-direction:column; text-align:center; }
+  .big { font-size:17vw; font-weight:700; line-height:1.05; padding:0 4vw; }
+  .mid { font-size:8vw; padding:0 5vw; }
+  .clock { font-size:22vw; font-weight:700; }
+  .date { font-size:7vw; opacity:.7; }
+  img.full { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  iframe.full { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .splitwrap { display:flex; width:100%; height:100%; }
+  .splitwrap img { width:55%; height:100%; object-fit:cover; }
+  .splitwrap .side { flex:1; display:flex; align-items:center; justify-content:center;
+    font-size:7.5vw; padding:0 3vw; }
+  .face { width:52vw; height:52vw; border-radius:50%; background:#ffd94d;
+    position:relative; animation: breathe 3.2s ease-in-out infinite; }
+  .eye { position:absolute; top:38%; width:7vw; height:9vw; border-radius:50%;
+    background:#1a1a1a; }
+  .eye.l { left:29%; } .eye.r { right:29%; }
+  .mouth { position:absolute; left:50%; bottom:24%; width:20vw; height:10vw;
+    transform:translateX(-50%); border-bottom:1.6vw solid #1a1a1a;
+    border-radius:0 0 20vw 20vw; }
+  .face.listening { animation: pulse 1s ease-in-out infinite; }
+  .face.thinking .eye { height:2vw; top:44%; }
+  .face.speaking .mouth { height:5vw; border:1.6vw solid #1a1a1a; border-radius:50%; }
+  .state { margin-top:4vh; font-size:6.5vw; opacity:.75; text-transform:capitalize; }
+  @keyframes breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.035)} }
+  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.09)} }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+const stage = document.getElementById('stage');
+let current = '', timerEnd = 0, timerLabel = '';
+
+function esc(s){ const d=document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+
+function renderClock(){
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2,'0'), mm = String(now.getMinutes()).padStart(2,'0');
+  stage.innerHTML = `<div class="clock">${hh}:${mm}</div><div class="date">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div>`;
+}
+function render(c){
+  if (c.type === 'clock') { renderClock(); return; }
+  if (c.type === 'text') { stage.innerHTML = `<div class="big">${esc(c.text)}</div>`; return; }
+  if (c.type === 'image') { stage.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; return; }
+  if (c.type === 'page') { stage.innerHTML = `<iframe class="full" src="${esc(c.src)}"></iframe>`; return; }
+  if (c.type === 'split') {
+    stage.innerHTML = `<div class="splitwrap"><img src="${esc(c.src)}" alt=""><div class="side">${esc(c.text)}</div></div>`; return;
+  }
+  if (c.type === 'avatar') {
+    const state = c.state || 'idle';
+    stage.innerHTML = `<div class="face ${esc(state)}"><div class="eye l"></div><div class="eye r"></div><div class="mouth"></div></div><div class="state">${esc(state)}</div>`; return;
+  }
+  if (c.type === 'timer') {
+    const left = Math.max(0, Math.round((timerEnd - Date.now())/1000));
+    const m = Math.floor(left/60), s = String(left%60).padStart(2,'0');
+    stage.innerHTML = `<div class="clock">${m}:${s}</div><div class="date">${esc(timerLabel)}</div>`;
+    return;
+  }
+  renderClock();
+}
+async function poll(){
+  try {
+    const res = await fetch('content.json?t=' + Date.now());
+    const c = await res.json();
+    const key = JSON.stringify(c);
+    if (key !== current) {
+      current = key;
+      if (c.type === 'timer') { timerEnd = Date.now() + (c.seconds || 60) * 1000; timerLabel = c.text || ''; }
+      render(c);
+    } else if (c.type === 'timer' || c.type === 'clock') {
+      render(c);
+    }
+  } catch(e) { /* server not up yet */ }
+}
+setInterval(poll, 1000);
+poll();
+</script>
+</body>
+</html>

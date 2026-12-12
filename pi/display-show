@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""display.show command for the Muse Gadgets Linux SDK.
+
+The SDK calls this with a JSON object on stdin, e.g.
+{"type": "timer", "text": "Asado", "seconds": 720}
+It writes the Stage's content.json, which the Stage page polls every second.
+Can also be run by hand: display-show '{"type":"text","text":"Hola"}'
+"""
+import json
+import sys
+
+CONTENT = "/opt/muse-stage/content.json"
+ALLOWED = {"clock", "text", "image", "timer", "avatar", "page", "split"}
+
+
+def main() -> int:
+    raw = sys.argv[1] if len(sys.argv) > 1 else sys.stdin.read()
+    try:
+        data = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError as exc:
+        print(json.dumps({"ok": False, "error": f"bad json: {exc}"}))
+        return 1
+    kind = str(data.get("type", "text"))
+    if kind not in ALLOWED:
+        print(json.dumps({"ok": False, "error": f"unknown type {kind}"}))
+        return 1
+    content = {"type": kind}
+    for key in ("text", "src", "seconds", "state"):
+        if data.get(key) is not None:
+            content[key] = data[key]
+    if kind == "avatar" and "state" not in content:
+        content["state"] = str(data.get("text", "idle"))
+    with open(CONTENT, "w", encoding="utf-8") as fh:
+        json.dump(content, fh)
+    print(json.dumps({"ok": True, "showing": content}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
