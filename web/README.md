@@ -1,4 +1,13 @@
-# Muse Stage, hosted UI (prepared 2026-12-12, not deployed)
+# Muse Stage, hosted UI (LIVE 2026-12-12)
+
+Deployed: Vercel project `muse-stage` (team fefohq), root `web/`,
+auto-deploys on push to main. Renderer live at
+https://muse-stage-fefohq.vercel.app/stage.js (SSO protection disabled on
+the project; the file is public, it contains no content or secrets).
+The Pi runs `pi/shell.html` as its index with that URL baked in and a
+local `stage.js` copy as offline fallback; verified on the Pi with the
+local copy removed, so the hosted path is proven, and by grim capture
+(text fits 480x320 with margins on all sides).
 
 Federico's idea: host the Stage page online at the display's exact
 480x320 and update that, instead of pushing files into the Pi for every

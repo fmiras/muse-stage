@@ -17,7 +17,7 @@
   // display.show, so nothing shown on the panel is exposed to the internet
   // and the clock/content keep working if the hosted file is unreachable
   // (falls back to the local stage.js copy shipped with the shell).
-  const STAGE_JS_URL = ''; // set at deploy time, e.g. https://<project>.vercel.app/stage.js
+  const STAGE_JS_URL = 'https://muse-stage-fefohq.vercel.app/stage.js';
   function boot() {
     window.MuseStage.start({ contentUrl: 'content.json', configUrl: 'config.json' });
   }
