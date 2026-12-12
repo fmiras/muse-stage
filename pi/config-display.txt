@@ -11,7 +11,8 @@
 # invy matches the vendor's touch calibration for that rotation.
 # Upside down? Use rotate=270,invx instead (touch flips with it).
 #
-# mac/update-card.sh appends this under [all] at the end of config.txt and
+# With MUSE_DISPLAY=mpi3501, mac/update-card.sh appends this under [all] at
+# the end of config.txt and
 # comments out dtoverlay=vc4-kms-v3d, as in the working Trixie + Pi 3 report
 # (forum-raspberrypi.de thread 55290, May 2026): the SPI panel then becomes the
 # desktop's screen. Back to an HDMI desktop: delete this line and uncomment

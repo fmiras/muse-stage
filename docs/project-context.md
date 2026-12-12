@@ -146,6 +146,47 @@ Read from the image's root filesystem (debugfs) on 2026-12-12:
   to cmdline.txt (rpi-imager src/customization_generator.cpp,
   downloadthread.cpp). mac/flash-musepi.sh writes exactly that.
 
+## Field diagnosis of the first real boot (2026-12-12)
+
+Federico's Pi ran the zero-touch setup from the card (screen showed the
+progress, Chromium + SDK + Stage installed). Then: the screen said
+"Pairing open", but nRF Connect never saw MuseGadget2E3BB6, and after a
+reboot the Pi had no network. Diagnosed over SSH through an Ethernet cable
+(the Pi's eth0 is configured by the card), with Federico's own SSH key and
+a temporary passwordless-sudo rule he installed himself:
+
+- **Bluetooth**: `rfkill` soft block on hci0 (`PowerState: off-blocked`).
+  `musegadget pair` prints "Setup open ..." from its on_open callback and
+  only then powers the adapter, which BlueZ refused
+  (`org.bluez.Error.Failed`), so it crashed every time. The old pair loop
+  retried every 3 s and reset the screen's countdown each time. The block
+  was saved by systemd-rfkill
+  (`/var/lib/systemd/rfkill/platform-soc-amba-3f201000.serial:bluetooth`
+  = 1, written during the first boot; the image itself ships no state for
+  that path), so every boot restored it. What set it is not proven (the
+  first boot's journal was not kept); `/usr/bin/piwiz` is the only binary
+  on the image with an rfkill block. Fix: `rfkill unblock bluetooth`
+  (state file then 0). Prevention: muse-early.sh, setup step 6 and
+  muse-pair-loop unblock it; the loop shows "Pairing open" only once
+  `bluetoothctl show` reports `ActiveInstances` above 0, and shows the real
+  error otherwise.
+- **WiFi**: `/etc/netplan/50-cloud-init.yaml` was gone; only two empty
+  `/etc/netplan/90-NM-<uuid>.yaml` files, created at the second boot.
+  NetworkManager 1.52.1+rpt4 is linked against libnetplan and stores
+  profiles as `90-NM-<uuid>.yaml`, so the most likely mechanism is
+  NetworkManager rewriting cloud-init's two profiles as empty files (not
+  proven). Fix: native keyfile in /etc/NetworkManager/system-connections
+  from the card's network-config (muse-wifi-persist; password never
+  printed); empty files kept in /root/muse-fix-backup. Prevention: setup
+  step 1 runs muse-wifi-persist on every new card.
+- **Power**: `vcgencmd get_throttled` = 0x50005 (under-voltage now and
+  throttled) with the 3.5 inch display attached. Needs the official
+  supply; muse-screen now shows a red warning while it happens.
+- The SDK is not involved in either problem: it only reads network state
+  (network.py), and it never got as far as advertising.
+- Afterwards the loop's own window advertised (`ActiveInstances: 0x01`)
+  and the Pi was back on WiFi at 192.168.68.50.
+
 ## Muse Stage: what it is and why
 
 Federico's requirement (2026-12-11): one versatile screen for any dynamic
@@ -252,6 +293,10 @@ page with content types and a priority model:
   shows setup progress and pairing there. HDMI is not needed (Federico,
   2026-12-12).
 - Never the vendor's LCD-show scripts on this Pi.
+- The repo is for anyone, not only Federico (Federico, 2026-12-12): personal
+  settings live in the git-ignored muse-pi.conf (template
+  muse-pi.conf.example); the setup takes the user from uid 1000; the 3.5
+  inch display profile is opt-in (MUSE_DISPLAY=mpi3501, default none).
 - The official Muse Charm stays not bought (closed 2026-12-08) unless
   Federico reopens it.
 

@@ -2,12 +2,19 @@
 # Muse Pi pairing loop. Runs as root from muse-pair.service on every boot
 # until this Pi is paired with Federico's Muse. It opens the Muse Gadgets
 # Bluetooth pairing window (10 minutes) again and again, and tells the
-# screen what to show through muse-status: the device name to choose in the
-# Muse app, the time left, then "paired". Already paired: exits at once.
+# screen what to show through muse-status. Already paired: exits at once.
+#
+# Lessons from the first real boot (2026-12-12):
+# - Bluetooth can come up rfkill soft-blocked (and systemd-rfkill keeps it
+#   blocked on every boot). `musegadget pair` then prints "Setup open" and
+#   crashes when BlueZ refuses to power the adapter. So: unblock before each
+#   window, and only show "Pairing open" once BlueZ reports an active
+#   advertisement. A crash shows the real error on the screen instead.
 set +e
 STATE=/var/lib/musegadget
 WINDOW=600
 LOG=/var/log/muse-pair.log
+OUT=/run/muse-pair.out
 
 status() { /usr/local/bin/muse-status "$@"; }
 log() { echo "$(date -Is) $*" >> "$LOG"; }
@@ -19,6 +26,25 @@ ble_name() {
     n="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["mac"]; print("MuseGadget"+m.replace(":","")[-6:].upper())' "$STATE/identity.json" 2>/dev/null)"
   fi
   echo "${n:-MuseGadget}"
+}
+
+advertising() {   # BlueZ has at least one active LE advertisement
+  bluetoothctl show 2>/dev/null | grep -Eq 'ActiveInstances: 0x0*[1-9a-f]'
+}
+
+bluetooth_ready() {   # unblock and report what is wrong, if anything
+  if command -v rfkill >/dev/null 2>&1 && rfkill list bluetooth 2>/dev/null | grep -q 'Soft blocked: yes'; then
+    log "bluetooth was rfkill soft-blocked, unblocking"
+    rfkill unblock bluetooth
+    sleep 2
+  fi
+  if rfkill list bluetooth 2>/dev/null | grep -q 'Hard blocked: yes'; then
+    echo "Bluetooth is hard-blocked (rfkill)."; return 1
+  fi
+  if ! bluetoothctl show >/dev/null 2>&1 || ! bluetoothctl show 2>/dev/null | grep -q '^Controller'; then
+    echo "No Bluetooth adapter found (is bluetooth.service running?)."; return 1
+  fi
+  return 0
 }
 
 paired_now() {
@@ -34,6 +60,7 @@ if [ -s "$STATE/pairing.json" ]; then
   exit 0
 fi
 
+failures=0
 while true; do
   if [ -s "$STATE/pairing.json" ]; then paired_now; fi
   if ! command -v musegadget >/dev/null 2>&1; then
@@ -42,19 +69,49 @@ while true; do
     sleep 60
     continue
   fi
+  if ! problem="$(bluetooth_ready)"; then
+    status phase=error error="$problem"
+    log "bluetooth not ready: $problem"
+    sleep 30
+    continue
+  fi
+
   name="$(ble_name)"
-  status phase=pairing ble_name="$name" window_ends="$(( $(date +%s) + WINDOW ))" error=null
   log "opening pairing window for $name"
-  out="$(timeout $(( WINDOW + 60 )) musegadget pair --timeout "$WINDOW" 2>&1)"
+  : > "$OUT"
+  timeout $(( WINDOW + 60 )) musegadget pair --timeout "$WINDOW" > "$OUT" 2>&1 &
+  pid=$!
+  # Show "Pairing open" only once the advertisement is really up.
+  shown=0
+  for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || break
+    if advertising; then
+      status phase=pairing ble_name="$name" window_ends="$(( $(date +%s) + WINDOW ))" error=null
+      shown=1
+      break
+    fi
+    sleep 1
+  done
+  [ "$shown" = 1 ] || log "no active advertisement seen yet"
+  wait "$pid"
   rc=$?
-  printf '%s\n' "$out" >> "$LOG"
+  cat "$OUT" >> "$LOG"
   if [ "$rc" -eq 0 ] || [ -s "$STATE/pairing.json" ]; then paired_now; fi
+
+  out="$(cat "$OUT")"
   case "$out" in
     *"Can't pair"*)
       reason="${out##*Can?t pair: }"
       status phase=error error="Muse rejected pairing: $reason"
       sleep 600 ;;
+    *"Setup window closed without pairing"*)
+      failures=0
+      sleep 3 ;;   # window ran its full time: open a new one
     *)
-      sleep 3 ;;   # window closed without pairing: open a new one
+      failures=$(( failures + 1 ))
+      last="$(printf '%s\n' "$out" | grep -v '^\s*$' | tail -n 1 | cut -c1-160)"
+      status phase=error error="Bluetooth pairing failed: ${last:-exit code $rc}"
+      log "pairing failed (rc=$rc, attempt $failures): $last"
+      sleep $(( failures < 10 ? 10 * failures : 100 )) ;;
   esac
 done

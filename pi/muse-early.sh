@@ -43,5 +43,9 @@ ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="ADS7846 Touchscreen", ENV{
 EOF
 udevadm control --reload-rules 2>/dev/null
 udevadm trigger --subsystem-match=input --action=change 2>/dev/null
+
+# Pairing needs Bluetooth: on 2026-12-12 it came up rfkill soft-blocked on
+# first boot and systemd-rfkill kept it blocked. No-op when it is not.
+rfkill unblock bluetooth 2>/dev/null
 echo "=== muse-pi early step done ==="
 exit 0

@@ -1,0 +1,32 @@
+# Muse Pi settings. Copy to muse-pi.conf (git-ignored, stays on your Mac) and
+# edit:   cp muse-pi.conf.example muse-pi.conf
+# mac/flash-musepi.sh and mac/update-card.sh read it. Anything left empty is
+# asked for when you run the flash script. Passwords never go in this file:
+# the script asks for them and they are never saved or logged.
+
+# The Pi
+PI_HOSTNAME=muse-pi
+PI_USER=                      # the Pi login, e.g. your first name in lowercase
+PI_TZ=                        # e.g. America/New_York (empty: your Mac's timezone)
+
+# WiFi (2.4 or 5 GHz, WPA2/WPA3 personal)
+WIFI_SSID=""
+WIFI_COUNTRY=                 # two letters, e.g. US, AR, ES
+
+# Screen:
+#   mpi3501 = the 3.5" "3.5inch RPi Display" on the GPIO header (LCDwiki
+#             MPI3501, ILI9486 + XPT2046; also sold as Waveshare 3.5" (A)
+#             clones). Back of the board says "3.5inch RPi Display, 480X320
+#             Pixel, XPT2046 Touch Controller".
+#   none    = HDMI monitor only. Use this for any other display.
+MUSE_DISPLAY=none
+
+# Optional: lock the flash script to one SD card. With CARD_PRODUCT set it
+# finds the card in the Mac's SD reader by itself. Both values are in
+# System Information > Card Reader (Product Name, Capacity in bytes).
+CARD_PRODUCT=
+CARD_BYTES=
+CARD_DISK=                    # e.g. disk4; disk numbers can change, prefer the two above
+
+# Raspberry Pi OS (32-bit) with desktop, Trixie release date to use
+IMAGE_DATE=2026-12-12

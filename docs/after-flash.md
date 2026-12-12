@@ -1,23 +1,26 @@
 # After the flash: from card to paired Pi
 
 Assumes the card was written with mac/flash-musepi.sh (or updated with
-mac/update-card.sh) and Federico's muse-token.txt is on it. The 3.5 inch
-display driver is already in config.txt, so the display is used from the
-very first boot. HDMI is not needed.
+mac/update-card.sh) and your muse-token.txt is on it. With
+MUSE_DISPLAY=mpi3501 the 3.5 inch display driver is already in config.txt,
+so the display is used from the very first boot and HDMI is not needed.
+With `none`, everything below shows on the HDMI monitor instead.
 
 ## 1. First boot (Federico, physical)
 
 - Pi powered off: plug the 3.5 inch display (LCDwiki MPI3501) onto the GPIO
-  header. Card in. Official 5V/2.5A supply (the display adds load), power on.
+  header. Card in. Official 5V/2.5A supply (the display adds load; a weak
+  supply makes WiFi and Bluetooth unreliable and the screen shows a red
+  "Low power" warning), power on.
 - Early in the boot, cloud-init's bootcmd runs pi/muse-early.sh, which
   installs the Muse screen. The desktop logs in as fefo by itself and the
-  3.5 inch display shows **"Setting up your Muse Pi"** with six steps:
+  screen shows **"Setting up your Muse Pi"** with six steps:
   Internet, System update, Web browser, Muse Gadgets SDK, Muse Stage,
   Pairing. The footer shows the step time and the Pi's IP address.
 - Web browser (Chromium) is the long step on a Pi 3 B+. Nothing to touch.
 - If it stays on "Internet" and says to check the WiFi: the WiFi name or
-  password is wrong, or 5 GHz is not reachable. An Ethernet cable to the
-  router also works (the card configures eth0 too).
+  password is wrong, or the network is out of reach. An Ethernet cable to
+  the router also works (the card configures eth0 too).
 - Logs, if anyone needs them: /var/log/muse-pi-setup.log,
   /var/log/muse-pair.log, status in /var/lib/muse-pi/status.json.
 
@@ -32,7 +35,9 @@ very first boot. HDMI is not needed.
   Device > choose the name on the screen > accept the community device
   warning > pick the WiFi network when asked.
 - Windows reopen by themselves every 10 minutes until paired
-  (muse-pair-loop). No power cycling needed.
+  (muse-pair-loop). No power cycling needed. "Pairing open" only shows
+  while the Pi is really advertising: if nRF Connect (or the Muse app)
+  still does not see the name, the problem is on the phone side.
 - The screen shows **"Paired with your Muse"**, then the Muse Stage (the
   clock) takes over. On every later boot the Pi goes straight to the Stage.
 
@@ -55,6 +60,16 @@ directions before declaring success:
   axis only: toggle `invy` (or `invx`). Done remotely over SSH.
 
 ## 4. If something is off
+
+- **"Setup needs a hand: Bluetooth pairing failed ..."** or **"Bluetooth is
+  hard-blocked"**: the pairing loop already tried `rfkill unblock
+  bluetooth`. Check `rfkill list`, `bluetoothctl show`, power supply.
+- **WiFi gone after a reboot** (screen footer says "no network yet"):
+  plug in Ethernet, SSH in, and run `sudo muse-wifi-persist`; it recreates
+  the WiFi profile from the card's network-config. On 2026-12-12 the cause
+  was NetworkManager replacing cloud-init's netplan file with empty
+  `/etc/netplan/90-NM-*.yaml` files; cards set up with the current repo
+  already have the native profile.
 
 - Screen white or black, but the Pi is on the network (`muse-pi.local`
   answers): the setup still runs and pairing still works (the name also

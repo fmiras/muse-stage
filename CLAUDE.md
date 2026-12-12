@@ -32,6 +32,9 @@ Things that will bite you if you skip the reading:
   vendor's LCD-show scripts: they break Trixie's Wayland desktop.
 - Scripts that ask for passwords (mac/flash-musepi.sh) run in Federico's
   Terminal app, not with `!` inside Claude Code: there is no keyboard there.
+- This repo is public and meant for anyone to install. Personal settings
+  (WiFi name, user, card) go in the git-ignored `muse-pi.conf`, never in
+  code or docs.
 - Never ask Federico to paste a password or the SDK token into any chat.
   The token moves as a file he creates locally on the card.
 - When Federico says "search", he means what real people are saying first

@@ -3,37 +3,39 @@
 Instructions for preparing Federico's microSD card on his Mac, for any
 agent (originally written for "Grok bot") or careful human with access to
 the Mac. Since 2026-12-12 the whole procedure is one script in this repo,
-mac/flash-musepi.sh, tested and used that day. Read this before running it.
+mac/flash-musepi.sh, tested and used that day, and usable by anyone with
+their own muse-pi.conf. Read this before running it.
 
 ## Target
 
-- Raspberry Pi 3 B+ and a 64 GB microSD card, F3 tested OK. This card is
-  for the Pi only. Do not touch any card in Federico's Flipper Zero.
-- The card: **disk39, SanDisk SDSN64G, 63,864,569,856 bytes**, Secure
-  Digital, removable. Disk numbers can change between sessions; the script
-  re-identifies the card by product name, exact size and protocol and stops
-  on any mismatch. Override with MUSE_DISK etc. only after re-identifying
-  the card yourself.
+- A Raspberry Pi (built and tested on a Pi 3 B+) and a microSD card of
+  8 GB or more, F3 tested if it is not new. Never a card that belongs to
+  another device (Federico: not the Flipper Zero's).
+- Settings come from `muse-pi.conf` in the repo root (copy
+  `muse-pi.conf.example`; git-ignored because this repo is public).
+  Federico's file pins his card with CARD_PRODUCT and CARD_BYTES, so the
+  script finds it in the reader by itself and refuses any other disk.
+  Without those values the script lists only removable SD/USB disks (never
+  the Mac's boot disk) and asks which one.
 - Image: **Raspberry Pi OS (32-bit) with desktop, Trixie**, current release
-  (IMAGE_DATE in the script, 2026-12-12 at the time of writing). Not
+  (IMAGE_DATE in muse-pi.conf, 2026-12-12 at the time of writing). Not
   "Legacy", not Bookworm. Downloaded only from downloads.raspberrypi.com and
   checked against the official SHA256 of the .xz and the official
   extract_sha256 of the image.
 
 ## Settings the finished card carries
 
-- Hostname `muse-pi`, user `fefo` (password typed by Federico, stored only
-  as a SHA-512 crypt hash), SSH on with password login, WiFi `Fefo & Nella`
-  (country AR), timezone America/Argentina/Buenos_Aires. Keyboard and
-  locale are left at image defaults.
+- Hostname, user (password typed at run time, stored only as a SHA-512
+  crypt hash), SSH on with password login, WiFi network and country,
+  timezone: all from muse-pi.conf, asked for when missing.
 - Format: cloud-init exactly as Raspberry Pi Imager 2.x writes it for this
   image (init_format cloudinit-rpi): user-data, network-config, meta-data
-  with a fresh instance-id, and `cfg80211.ieee80211_regdom=AR
+  with a fresh instance-id, and `cfg80211.ieee80211_regdom=<country>
   ds=nocloud;i=<id>` appended to cmdline.txt. Trixie uses cloud-init, not
   firstrun.sh: Bookworm-era tutorials are wrong for this image.
 - The Muse layer (mac/update-card.sh, run by the flash script at the end):
-  muse-stage/ files, the bootcmd + runcmd merge, and the 3.5 inch display
-  driver in config.txt.
+  muse-stage/ files, the bootcmd + runcmd merge, and with
+  `MUSE_DISPLAY=mpi3501` the 3.5 inch display driver in config.txt.
 
 ## Procedure
 
@@ -41,12 +43,13 @@ mac/flash-musepi.sh, tested and used that day. Read this before running it.
    there is no keyboard there and the password prompts cannot work) and
    runs:
 
-       bash ~/projects/muse-stage/mac/flash-musepi.sh
+       bash mac/flash-musepi.sh      (from the repo folder)
 
-2. The script, in order: checks and if needed downloads the image,
-   verifies checksums, reads the image layout, re-identifies the card;
-   asks for the Pi password and the WiFi password (each twice, hidden);
-   shows exactly what gets erased and waits for `ERASE disk39`; asks for
+2. The script, in order: reads or asks for the settings; checks and if
+   needed downloads the image, verifies checksums, reads the image layout;
+   finds or lets you pick the card; asks for the Pi password and the WiFi
+   password (each twice, hidden); shows exactly what gets erased and waits
+   for `ERASE <disk>`; asks for
    the Mac admin password (sudo); writes with dd; reads the card back
    (partition table region and Linux partition byte for byte, every boot
    file by checksum); writes the settings; adds the Muse layer.
@@ -64,11 +67,11 @@ mac/flash-musepi.sh, tested and used that day. Read this before running it.
 - An agent never creates, opens, reads, prints or copies that file. It
   only confirms the file exists and reports its byte size (an SDK token is
   48 bytes: `mgst_` + 43 characters).
-- Eject: `diskutil eject disk39`.
+- Eject: `diskutil eject <disk>` (the script prints the exact command).
 
 ## Card already flashed, never booted
 
-Run `bash ~/projects/muse-stage/mac/update-card.sh` with the card mounted.
+Run `bash mac/update-card.sh` with the card mounted.
 No admin password. It refuses a card that already booted (its Linux
 partition has grown to fill the card); a booted Pi is updated over SSH.
 

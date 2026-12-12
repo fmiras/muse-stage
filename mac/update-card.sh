@@ -8,8 +8,10 @@
 #   1. muse-stage/  <- pi/ files (setup, screen, pairing loop, Stage, ...)
 #   2. user-data    <- merges pi/user-data-snippet.yaml (bootcmd + runcmd),
 #                      keeping hostname, user, password hash, SSH, timezone
-#   3. config.txt   <- the 3.5 inch display driver (pi/config-display.txt) and
-#                      dtoverlay=vc4-kms-v3d commented out
+#   3. config.txt   <- with MUSE_DISPLAY=mpi3501 (muse-pi.conf): the 3.5 inch
+#                      display driver (pi/config-display.txt) and
+#                      dtoverlay=vc4-kms-v3d commented out. With none: HDMI,
+#                      and any earlier display block is taken out again.
 # It never opens muse-token.txt (only reports whether it exists, and its size)
 # and never prints the password hash or the WiFi password.
 #
@@ -19,7 +21,14 @@
 set -u -o pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOOT="${MUSE_BOOTFS:-/Volumes/bootfs}"
-FILES="setup-muse-pi.sh stage.html display-show muse-screen muse-status muse-early.sh muse-pair-loop"
+CONF="${MUSE_CONF:-$REPO/muse-pi.conf}"
+ENV_DISPLAY="${MUSE_DISPLAY:-}"
+MUSE_DISPLAY=""
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+MUSE_DISPLAY="${ENV_DISPLAY:-${MUSE_DISPLAY:-none}}"
+case "$MUSE_DISPLAY" in mpi3501|none) ;; *) echo "STOPPED: MUSE_DISPLAY must be mpi3501 or none" >&2; exit 1;; esac
+FILES="setup-muse-pi.sh stage.html display-show muse-screen muse-status muse-early.sh muse-pair-loop muse-wifi-persist"
 MARK_BEGIN="# >>> Muse Pi display (mac/update-card.sh)"
 MARK_END="# <<< Muse Pi display"
 
@@ -33,7 +42,8 @@ for f in $FILES user-data-snippet.yaml config-display.txt; do
   [ -f "$REPO/pi/$f" ] || die "missing $REPO/pi/$f"
 done
 [ -f "$BOOT/cmdline.txt" ] && [ -f "$BOOT/user-data" ] || die "$BOOT is not a Raspberry Pi OS boot partition"
-grep -q '^hostname: "muse-pi"' "$BOOT/user-data" || die "user-data on $BOOT is not the Muse Pi's (no hostname muse-pi)"
+grep -q '^hostname: ' "$BOOT/user-data" && grep -q '^user:' "$BOOT/user-data" \
+  || die "user-data on $BOOT has no hostname/user: card not customized (run mac/flash-musepi.sh)"
 grep -q 'ds=nocloud' "$BOOT/cmdline.txt" || die "cmdline.txt has no cloud-init datasource: card not customized"
 
 if [ -z "${MUSE_TEST:-}" ]; then
@@ -112,7 +122,7 @@ open(ud_path, "w", encoding="utf-8").write(text)
 PY
 ruby -ryaml -e '
   u = YAML.load_file(ARGV[0])
-  ok = u["hostname"] == "muse-pi" && u["user"].is_a?(Hash) && u["user"]["name"] == "fefo" &&
+  ok = u["hostname"].to_s != "" && u["user"].is_a?(Hash) && u["user"]["name"].to_s != "" &&
        u["user"]["passwd"].to_s.start_with?("$6$") && u["ssh_pwauth"] == true &&
        u["bootcmd"].is_a?(Array) && u["bootcmd"].flatten.include?("/boot/firmware/muse-stage/muse-early.sh") &&
        u["runcmd"].is_a?(Array) && u["runcmd"].include?(["systemctl", "enable", "--now", "ssh"]) &&
@@ -122,25 +132,35 @@ ruby -ryaml -e '
 say "  user-data: merged (bootcmd + runcmd) and validated"
 
 # ---------- 3. config.txt: display driver ----------
-python3 -I - "$BOOT/config.txt" "$REPO/pi/config-display.txt" "$MARK_BEGIN" "$MARK_END" <<'PY' || die "config.txt edit failed"
+python3 -I - "$BOOT/config.txt" "$REPO/pi/config-display.txt" "$MARK_BEGIN" "$MARK_END" "$MUSE_DISPLAY" <<'PY' || die "config.txt edit failed"
 import sys, re
-cfg_path, disp_path, begin, end = sys.argv[1:5]
+cfg_path, disp_path, begin, end, display = sys.argv[1:6]
+OFF = "   # Muse Pi: off, the SPI display drives the desktop"
 lines = open(cfg_path, encoding="utf-8").read().splitlines()
 out, skipping = [], False
 for line in lines:                       # drop an earlier Muse block (idempotent)
     if line == begin: skipping = True; continue
     if line == end: skipping = False; continue
     if not skipping: out.append(line)
-out = [("#" + l + "   # Muse Pi: off, the SPI display drives the desktop")
-       if re.match(r"^\s*dtoverlay=vc4-kms-v3d\b", l) else l for l in out]
-while out and not out[-1].strip(): out.pop()
-block = open(disp_path, encoding="utf-8").read().rstrip("\n").splitlines()
-out += ["", begin, "[all]"] + block + [end]
+if display == "mpi3501":
+    out = [("#" + l + OFF) if re.match(r"^\s*dtoverlay=vc4-kms-v3d\b", l) else l for l in out]
+    while out and not out[-1].strip(): out.pop()
+    block = open(disp_path, encoding="utf-8").read().rstrip("\n").splitlines()
+    out += ["", begin, "[all]"] + block + [end]
+else:   # HDMI: undo what an earlier mpi3501 run changed
+    out = [l[1:-len(OFF)] if l.startswith("#dtoverlay=vc4-kms-v3d") and l.endswith(OFF) else l for l in out]
+    while out and not out[-1].strip(): out.pop()
 open(cfg_path, "w", encoding="utf-8").write("\n".join(out) + "\n")
 PY
-grep -q '^dtoverlay=piscreen,drm' "$BOOT/config.txt" || die "display overlay missing after edit"
-grep -q '^dtoverlay=vc4-kms-v3d' "$BOOT/config.txt" && die "vc4-kms-v3d still enabled after edit"
-say "  config.txt: $(grep '^dtoverlay=piscreen' "$BOOT/config.txt"), vc4-kms-v3d commented out"
+if [ "$MUSE_DISPLAY" = mpi3501 ]; then
+  grep -q '^dtoverlay=piscreen,drm' "$BOOT/config.txt" || die "display overlay missing after edit"
+  grep -q '^dtoverlay=vc4-kms-v3d' "$BOOT/config.txt" && die "vc4-kms-v3d still enabled after edit"
+  say "  config.txt: $(grep '^dtoverlay=piscreen' "$BOOT/config.txt"), vc4-kms-v3d commented out"
+else
+  grep -q '^dtoverlay=piscreen' "$BOOT/config.txt" && die "display overlay still present"
+  grep -q '^dtoverlay=vc4-kms-v3d' "$BOOT/config.txt" || die "vc4-kms-v3d not enabled"
+  say "  config.txt: HDMI (no SPI display overlay), vc4-kms-v3d on"
+fi
 
 dot_clean -m "$BOOT" 2>/dev/null
 sync

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Keep the card's WiFi settings as native NetworkManager profiles.
+
+Run as root (setup-muse-pi.sh runs it on first boot, once the network is up).
+Reads the WiFi access points from the cloud-init network-config on the boot
+partition and writes each one as /etc/NetworkManager/system-connections/
+<SSID>.nmconnection (0600), unless a profile for that SSID already exists
+there. Then reloads NetworkManager.
+
+Why: on Raspberry Pi OS Trixie, NetworkManager is built with netplan support.
+On 2026-12-12 a Muse Pi rebooted with cloud-init's netplan WiFi config
+replaced by empty /etc/netplan/90-NM-*.yaml files, and came back with no
+WiFi. A native keyfile does not depend on netplan.
+
+Never prints a password.
+"""
+import glob
+import os
+import subprocess
+import sys
+import uuid
+
+import yaml
+
+NETWORK_CONFIG = os.environ.get("MUSE_NETWORK_CONFIG", "/boot/firmware/network-config")
+NM_DIR = os.environ.get("MUSE_NM_DIR", "/etc/NetworkManager/system-connections")
+
+
+def esc(value: str) -> str:
+    """A GLib keyfile string value (the rules Raspberry Pi Imager uses)."""
+    out = value.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+    return ("\\s" + out[1:]) if out.startswith(" ") else out
+
+
+def existing_ssids() -> set:
+    found = set()
+    for path in glob.glob(os.path.join(NM_DIR, "*.nmconnection")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("ssid="):
+                        found.add(line[5:].rstrip("\n"))
+        except OSError:
+            pass
+    return found
+
+
+def keyfile(ssid: str, ap: dict) -> str:
+    lines = ["[connection]", f"id={esc(ssid)}", f"uuid={uuid.uuid4()}", "type=wifi",
+             "interface-name=wlan0", "autoconnect=true", "",
+             "[wifi]", "mode=infrastructure", f"ssid={esc(ssid)}"]
+    if ap.get("hidden"):
+        lines.append("hidden=true")
+    password = ap.get("password")
+    auth = ap.get("auth") or {}
+    if password is None and isinstance(auth, dict):
+        password = auth.get("password")
+    if password:
+        mgmt = "sae" if isinstance(auth, dict) and auth.get("key-management") == "sae" else "wpa-psk"
+        lines += ["", "[wifi-security]", f"key-mgmt={mgmt}", f"psk={esc(str(password))}"]
+    lines += ["", "[ipv4]", "method=auto", "", "[ipv6]", "method=auto", "addr-gen-mode=default", ""]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    try:
+        with open(NETWORK_CONFIG, encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        print(f"muse-wifi-persist: cannot read {NETWORK_CONFIG}: {exc}")
+        return 0
+    net = cfg.get("network", cfg)
+    wifis = (net or {}).get("wifis") or {}
+    have = existing_ssids()
+    os.makedirs(NM_DIR, mode=0o755, exist_ok=True)
+    wrote = 0
+    for iface in wifis.values():
+        for ssid, ap in ((iface or {}).get("access-points") or {}).items():
+            ssid = str(ssid)
+            if esc(ssid) in have:
+                print(f"muse-wifi-persist: profile for '{ssid}' already exists")
+                continue
+            path = os.path.join(NM_DIR, f"{ssid.replace('/', '_')}.nmconnection")
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(keyfile(ssid, ap or {}))
+            if os.geteuid() == 0:
+                os.chown(path, 0, 0)
+            print(f"muse-wifi-persist: wrote {path}")
+            wrote += 1
+    if wrote and "--no-reload" not in sys.argv:
+        try:
+            subprocess.run(["nmcli", "connection", "reload"], check=False, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"muse-wifi-persist: nmcli reload failed: {exc}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

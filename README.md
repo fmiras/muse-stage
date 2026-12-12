@@ -4,6 +4,44 @@ A DIY replacement for the Muse Charm, built by Federico Miras with his
 Muse agent ("Fred"). Start here: this README is written so an agent (or a
 human) with zero prior context can pick the project up and continue it.
 
+## Build your own Muse Pi
+
+Anyone with a Muse account can set this up. What you need:
+
+- A Raspberry Pi with Bluetooth (built and tested on a **Pi 3 B+**), its
+  official power supply (5V 2.5A, or 3A), and a microSD card of 8 GB or more.
+- Optional: the 3.5" "3.5inch RPi Display" for the GPIO header (LCDwiki
+  MPI3501, ILI9486 + XPT2046; the back of the board says "3.5inch RPi
+  Display, 480X320 Pixel, XPT2046 Touch Controller"). Without it, use any
+  HDMI monitor.
+- A Mac (the flashing scripts use diskutil), with Homebrew `openssl` and `xz`.
+- The Muse app with **Settings > Devices** (Muse Gadgets is not available
+  in every country), and an SDK token from gadgets.muse.ai (Account > SDK
+  tokens).
+
+Steps:
+
+1. `git clone https://github.com/fmiras/muse-stage && cd muse-stage`
+2. `cp muse-pi.conf.example muse-pi.conf` and fill it in: hostname, Pi user,
+   WiFi name and country, timezone, and `MUSE_DISPLAY=mpi3501` if you have
+   that 3.5" screen (`none` for HDMI). This file stays on your Mac
+   (git-ignored). Passwords never go in it.
+3. Card in the Mac's reader. In the **Terminal app**:
+   `bash mac/flash-musepi.sh`. It downloads and verifies Raspberry Pi OS,
+   lets you pick the card, asks for the Pi and WiFi passwords and your Mac
+   admin password (typed only by you), writes and verifies the card, and
+   adds the Muse layer.
+4. Copy your SDK token, then `pbpaste > /Volumes/bootfs/muse-token.txt`,
+   and `diskutil eject <disk>`.
+5. Screen on the Pi (if you have the 3.5"), card in, power on. The screen
+   shows the setup progress, then "Pair with your Muse" with the exact
+   device name: in the Muse app, Settings > Devices > Developer mode (allow
+   community devices) > Add Device > that name > accept > pick your WiFi.
+   It shows "Paired", then the Muse Stage.
+
+Details: docs/after-flash.md (what happens on the Pi, troubleshooting) and
+pi/README.md (how the zero-touch setup works).
+
 ## Why this exists
 
 The official Muse Charm does not work as a standalone cellular device in
@@ -49,15 +87,20 @@ would need a 4G modem/HAT with a local SIM added to the Pi. Not planned now.
   - `stage.html` : the working local Stage v1 (clock, text, image, web page,
     split, timer, animated avatar; fully offline).
   - `display-show` : the display.show command implementation (Python).
+  - `muse-wifi-persist` : saves the card's WiFi as a native NetworkManager
+    profile, so it survives NetworkManager rewriting netplan.
   - `user-data-snippet.yaml` : the cloud-init bootcmd + runcmd merged into
     the card's user-data.
-  - `config-display.txt` : the 3.5 inch display driver line for config.txt.
+  - `config-display.txt` : the 3.5 inch display driver line for config.txt
+    (only with `MUSE_DISPLAY=mpi3501`).
+- `muse-pi.conf.example` : your settings template (copy to the git-ignored
+  `muse-pi.conf`).
 - `mac/` : run on Federico's Mac.
   - `flash-musepi.sh` : erase, write, verify and customize a fresh card in
-    one command (Federico runs it in Terminal and types his own passwords),
-    then applies the Muse layer.
+    one command (run it in Terminal; you type your own passwords), then
+    applies the Muse layer.
   - `update-card.sh` : applies the current `pi/` layer, user-data merge and
-    display driver to an already flashed, never booted card. No admin
+    display setting to an already flashed, never booted card. No admin
     password needed.
 - `preview/index.html` : the richer Muse Stage preview (11 content types,
   priority/interrupt logic, tap log). The design target the Pi version
@@ -69,25 +112,25 @@ would need a 4G modem/HAT with a local SIM added to the Pi. Not planned now.
 - `docs/after-flash.md` : what happens after the card is written, step by
   step, and who does each step.
 
-## Current status (2026-12-12)
+## Current status (2026-12-12, Federico's Pi)
 
-- **Card flashed, verified and ready**: SanDisk SDSN64G 64 GB (`disk39` in
-  the Mac's reader) with Raspberry Pi OS 32-bit desktop, Trixie,
-  **2026-12-12** release (official SHA256 checked, read back byte for byte).
-  Settings in cloud-init (Imager 2.x format): hostname `muse-pi`, user
-  `fefo`, SSH, WiFi `Fefo & Nella` (AR), timezone Buenos Aires. Federico's
-  `muse-token.txt` is on the card (48 bytes, the exact length of an SDK
-  token; never opened by an agent).
-- **3.5 inch display identified** from the photo of its back: "3.5inch RPi
-  Display, 480X320 Pixel, XPT2046 Touch Controller" = LCDwiki **MPI3501**
-  (ILI9486 + XPT2046, SPI). Driver: `dtoverlay=piscreen,drm,rotate=90,invy`
-  with `vc4-kms-v3d` off, already in the card's config.txt. Details and
-  sources in docs/project-context.md.
-- **Display first, no HDMI needed**: the first boot shows setup progress and
-  then the pairing instructions on the 3.5 inch display itself.
-- Not yet confirmed on the real hardware: panel orientation and touch
-  direction (both are one-word changes in config.txt if wrong), and the
-  whole first boot. Next step is Federico powering the Pi on.
+- Card flashed and verified with Raspberry Pi OS 32-bit desktop, Trixie,
+  2026-12-12 release. 3.5 inch display identified (LCDwiki MPI3501) and
+  driven by `dtoverlay=piscreen,drm,rotate=90,invy`.
+- First real boot worked: setup progress on the 3.5 inch screen, Chromium,
+  SDK and Stage installed. Then two field problems, diagnosed over SSH
+  and fixed on the Pi the same day (details in docs/project-context.md):
+  - Bluetooth came up rfkill soft-blocked, so `musegadget pair` crashed
+    before advertising while the screen still said "Pairing open".
+  - After a reboot the WiFi profile was gone: NetworkManager (netplan
+    build) had replaced cloud-init's netplan file with empty files.
+  The repo now prevents both (muse-pair-loop unblocks Bluetooth and only
+  shows "Pairing open" once BlueZ is advertising; muse-wifi-persist keeps a
+  native NetworkManager WiFi profile).
+- The Pi was also under-voltage (`throttled=0x50005`): needs the official
+  supply. The screen now warns about it.
+- Pending: pairing from the Muse app, then a reboot test; orientation and
+  touch direction on the real panel.
 - ESP32 board: not bought. Before buying, Federico must confirm that
   Settings > Devices exists in his Muse app (Muse Gadgets has not
   officially launched in Latin America; without that menu nothing pairs).
@@ -103,11 +146,14 @@ would need a 4G modem/HAT with a local SIM added to the Pi. Not planned now.
    Gadgets SDK token are entered by Federico locally, every time. The SDK
    token reaches the Pi only as the file `muse-token.txt` that he creates
    himself on the card's boot partition (`pbpaste > /Volumes/bootfs/muse-token.txt`);
-   the setup script deletes it after the SDK installs.
-3. **Disk safety:** the only disk that may ever be erased is the confirmed
-   SD card (disk39, SDSN64G, 63,864,569,856 bytes; re-confirm before
-   writing, disk numbers can change). mac/flash-musepi.sh enforces this and
-   stops on any mismatch.
+   the setup script deletes it after the SDK installs. Personal settings
+   (WiFi name, user, card) live in the git-ignored muse-pi.conf: this repo
+   is public.
+3. **Disk safety:** only the confirmed SD card is ever erased. Federico's
+   card is pinned in his local muse-pi.conf (CARD_PRODUCT, CARD_BYTES);
+   mac/flash-musepi.sh refuses anything that does not match, and for
+   anyone without those values it only offers removable SD/USB disks and
+   requires typing ERASE <disk>.
 4. **Local prices and availability** are only asserted with the exact
    listing open in the same session. Prices in the docs are dated
    observations, not current quotes.
@@ -123,10 +169,8 @@ would need a 4G modem/HAT with a local SIM added to the Pi. Not planned now.
 
 ## The 30 second version of what remains
 
-1. Federico: display on the Pi, card in, power on (official 5V/2.5A supply).
-   The 3.5 inch screen shows the setup progress, then the pairing screen.
-2. Federico: Muse app > Settings > Devices > Developer mode (allow community
-   devices) > Add Device > the `MuseGadgetXXXXXX` name on screen > accept >
-   pick the WiFi. The screen shows "Paired", then the Stage.
-3. Agent: verify both directions (docs/after-flash.md), confirm orientation
-   and touch, then grow the Stage (port the preview's content types).
+1. Federico: pair from the Muse app while the screen shows the name.
+2. Agent: deploy the fixed pair loop and WiFi helper to the Pi, remove the
+   temporary sudo rule, reboot test, verify both directions
+   (docs/after-flash.md), confirm orientation and touch.
+3. Then grow the Stage (port the preview's content types).

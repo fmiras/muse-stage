@@ -14,7 +14,10 @@ BOOTDIR=/boot/firmware
 [ -d "$BOOTDIR" ] || BOOTDIR=/boot
 SETUP_DIR="$(cd "$(dirname "$0")" && pwd)"   # /opt/muse-pi-setup (copied from the card)
 STAGE_DIR=/opt/muse-stage
-PIUSER=fefo   # the account from user-data; Muse's commands run as this user
+# The account from user-data (cloud-init renames the first user, uid 1000).
+# Muse's commands run as this user.
+PIUSER="${MUSE_PI_USER:-$(getent passwd 1000 | cut -d: -f1)}"
+[ -n "$PIUSER" ] || PIUSER=pi
 SDK_INSTALLER=https://raw.githubusercontent.com/facebookincubator/muse-gadget-sdk/main/linux/install.sh
 STEPS='["Internet","System update","Web browser","Muse Gadgets SDK","Muse Stage","Pairing"]'
 APT="apt-get -o DPkg::Lock::Timeout=600"
@@ -39,6 +42,9 @@ for i in $(seq 1 120); do
   [ "$i" -eq 6 ] && detail "Still waiting for the internet. Check the WiFi name and password."
   sleep 5
 done
+# Keep the card's WiFi as a native NetworkManager profile, so it survives
+# NetworkManager rewriting cloud-init's netplan config (seen 2026-12-12).
+python3 "$SETUP_DIR/muse-wifi-persist"
 
 # ---------- 2. System update ----------
 step 2 "Refreshing the package lists"
@@ -146,7 +152,11 @@ fi
 
 # ---------- 6. Pairing ----------
 step 6 "Opening Bluetooth pairing"
+# Bluetooth can come up rfkill soft-blocked on first boot (seen 2026-12-12);
+# systemd-rfkill then keeps it blocked on every boot. Pairing needs it on.
+rfkill unblock bluetooth 2>/dev/null
 install -m 0755 "$SETUP_DIR/muse-pair-loop" /usr/local/bin/muse-pair-loop
+install -m 0755 "$SETUP_DIR/muse-wifi-persist" /usr/local/bin/muse-wifi-persist
 rm -f /usr/local/bin/muse-pair-on-boot.sh   # replaced by muse-pair-loop
 cat > /etc/systemd/system/muse-pair.service <<'EOS'
 [Unit]

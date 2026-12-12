@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import time
 import urllib.request
@@ -58,6 +59,16 @@ def local_ip() -> str | None:
         return None
 
 
+def low_power() -> bool:
+    """True while the Pi reports under-voltage (vcgencmd get_throttled, bit 0)."""
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True,
+                             text=True, timeout=3).stdout
+        return bool(int(out.strip().split("=", 1)[1], 16) & 0x1)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return False
+
+
 def mmss(seconds: float) -> str:
     seconds = max(0, int(seconds))
     return f"{seconds // 60}:{seconds % 60:02d}"
@@ -72,12 +83,13 @@ def span(text: str, color: str, bold: bool = False) -> str:
     return f'<span foreground="{color}"{weight}>{esc(text)}</span>'
 
 
-def view_for(st: dict, now: float, ip: str | None, host: str) -> dict:
+def view_for(st: dict, now: float, ip: str | None, host: str, power_low: bool = False) -> dict:
     """What to draw for a status. Pure, so it can be tested without a screen."""
     phase = st.get("phase") or "boot"
     where = f"{host} · {ip}" if ip else f"{host} · no network yet"
     view = {"title": "", "subtitle": "", "name": None, "progress": None,
-            "body": "", "footer": where, "accent": YELLOW}
+            "body": "", "footer": where, "accent": YELLOW,
+            "warning": "⚠ Low power: use the official 5V 2.5A supply" if power_low else ""}
 
     if phase in ("boot", "setup"):
         steps = st.get("steps") if isinstance(st.get("steps"), list) else DEFAULT_STEPS
@@ -165,6 +177,7 @@ def css(scale: float) -> bytes:
     .body {{ font-size: {px(17)}; }}
     .body.big {{ font-size: {px(64)}; }}
     .footer {{ font-size: {px(13)}; color: #8a8a99; }}
+    .warning {{ font-size: {px(13)}; font-weight: bold; color: {RED}; }}
     progressbar trough {{ min-height: {px(8)}; background-color: #26263a;
         border: none; border-radius: {px(4)}; }}
     progressbar progress {{ min-height: {px(8)}; background-color: {YELLOW};
@@ -200,24 +213,25 @@ def build_ui(win, width: int, height: int):
         lab.get_style_context().add_class(cls)
         return lab
 
-    title, subtitle, name, body, footer = (label(c) for c in
-                                            ("title", "subtitle", "name", "body", "footer"))
+    title, subtitle, name, body, warning, footer = (
+        label(c) for c in ("title", "subtitle", "name", "body", "warning", "footer"))
     bar = Gtk.ProgressBar()
     spacer = Gtk.Box()
     for widget in (title, subtitle, name, bar, body):
         box.pack_start(widget, False, False, 0)
     box.pack_start(spacer, True, True, 0)
+    box.pack_start(warning, False, False, 0)
     box.pack_start(footer, False, False, 0)
     win.add(box)
 
-    net = {"ip": local_ip(), "at": time.time()}
+    net = {"ip": local_ip(), "at": time.time(), "low": low_power()}
     host = socket.gethostname()
 
     def draw(st: dict, now: float | None = None) -> None:
         now = time.time() if now is None else now
         if now - net["at"] > 5:
-            net["ip"], net["at"] = local_ip(), now
-        v = view_for(st, now, net["ip"], host)
+            net["ip"], net["at"], net["low"] = local_ip(), now, low_power()
+        v = view_for(st, now, net["ip"], host, net["low"])
         title.set_markup(span(v["title"], WHITE if v["accent"] == YELLOW else v["accent"]))
         subtitle.set_text(v["subtitle"])
         name.set_visible(bool(v["name"]))
@@ -230,6 +244,8 @@ def build_ui(win, width: int, height: int):
         (ctx.add_class if big else ctx.remove_class)("big")
         body.set_xalign(0.5 if big else 0)
         body.set_markup(v["body"])
+        warning.set_visible(bool(v["warning"]))
+        warning.set_text(v["warning"])
         footer.set_text(v["footer"])
 
     return draw

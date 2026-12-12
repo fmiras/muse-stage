@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# personal settings (WiFi name, user, card); see muse-pi.conf.example
+muse-pi.conf
