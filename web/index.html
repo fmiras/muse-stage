@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Stage (480x320)</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+</style>
+</head>
+<body>
+<script src="stage.js"></script>
+<script>
+  // Preview of the exact renderer the Pi would load, at its native 480x320
+  // canvas. On the Pi, content comes from the local content.json written by
+  // display.show; here we cycle samples so the page is self-demonstrating.
+  MuseStage.start({ contentUrl: 'content.json', configUrl: null, beacon: false });
+  const samples = [
+    { type: 'text', text: 'Zomboid\nONLINE\n0/4\nv42.22' },
+    { type: 'clock' },
+    { type: 'avatar', state: 'listening' },
+    { type: 'timer', seconds: 754, text: 'asado' },
+    { type: 'text', text: 'Hola Fefo, soy Fred en tu Pi' }
+  ];
+  let i = 0;
+  MuseStage.render(samples[0]);
+  setInterval(() => { i = (i + 1) % samples.length; MuseStage.render(samples[i]); }, 4000);
+</script>
+</body>
+</html>

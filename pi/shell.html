@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Stage</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+</style>
+</head>
+<body>
+<script>
+  // Thin shell that lives on the Pi and (almost) never changes.
+  // The renderer (stage.js) is hosted online: updating the UI means
+  // redeploying that one file, never touching the Pi again.
+  // Content stays local: content.json on this same origin, written by
+  // display.show, so nothing shown on the panel is exposed to the internet
+  // and the clock/content keep working if the hosted file is unreachable
+  // (falls back to the local stage.js copy shipped with the shell).
+  const STAGE_JS_URL = ''; // set at deploy time, e.g. https://<project>.vercel.app/stage.js
+  function boot() {
+    window.MuseStage.start({ contentUrl: 'content.json', configUrl: 'config.json' });
+  }
+  function load(src, onload, onerror) {
+    const s = document.createElement('script');
+    s.src = src; s.onload = onload; s.onerror = onerror;
+    document.body.appendChild(s);
+  }
+  if (STAGE_JS_URL) {
+    let done = false;
+    const fallback = () => { if (!done) { done = true; load('stage.js', boot, () => {}); } };
+    setTimeout(fallback, 4000);
+    load(STAGE_JS_URL + '?t=' + Date.now(),
+         () => { if (!done) { done = true; boot(); } },
+         fallback);
+  } else {
+    load('stage.js', boot, () => {});
+  }
+</script>
+</body>
+</html>

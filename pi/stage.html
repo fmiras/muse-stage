@@ -5,70 +5,122 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Muse Stage</title>
 <style>
-  html, body { margin:0; padding:0; height:100%; background:#000; color:#fff;
-    font-family: system-ui, sans-serif; overflow:hidden; }
-  #stage { position:fixed; inset:0; display:flex; align-items:center;
-    justify-content:center; flex-direction:column; text-align:center; }
-  .big { font-size:17vw; font-weight:700; line-height:1.05; padding:0 4vw; }
-  .mid { font-size:8vw; padding:0 5vw; }
-  .clock { font-size:22vw; font-weight:700; }
-  .date { font-size:7vw; opacity:.7; }
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000;
+    overflow:hidden; font-family: system-ui, sans-serif; }
+  /* Fixed design canvas (size from config.json, default 480x320), scaled by
+     JS to fit the real viewport, anchored top-left. The whole canvas is
+     always inside the layout viewport, and auto-fit text shrinks to fit
+     its box, so content cannot clip. */
+  #frame { position:absolute; left:0; top:0; width:480px; height:320px;
+    transform-origin:top left; background:#05070a; color:#fff; overflow:hidden; }
+  .fill { position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center;
+    padding:16px 20px; box-sizing:border-box; }
+  .big { font-weight:700; line-height:1.12; white-space:pre-line;
+    word-break:break-word; max-width:100%; }
+  .clock { font-weight:700; line-height:1; letter-spacing:-2px; }
+  .date { opacity:.65; margin-top:10px; text-transform:capitalize; }
+  .timer { font-weight:700; line-height:1; }
+  .label { opacity:.7; margin-top:12px; white-space:pre-line; }
   img.full { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-  iframe.full { position:absolute; inset:0; width:100%; height:100%; border:0; }
-  .splitwrap { display:flex; width:100%; height:100%; }
+  iframe.full { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; }
+  .splitwrap { position:absolute; inset:0; display:flex; }
   .splitwrap img { width:55%; height:100%; object-fit:cover; }
   .splitwrap .side { flex:1; display:flex; align-items:center; justify-content:center;
-    font-size:7.5vw; padding:0 3vw; }
-  .face { width:52vw; height:52vw; border-radius:50%; background:#ffd94d;
-    position:relative; animation: breathe 3.2s ease-in-out infinite; }
-  .eye { position:absolute; top:38%; width:7vw; height:9vw; border-radius:50%;
-    background:#1a1a1a; }
-  .eye.l { left:29%; } .eye.r { right:29%; }
-  .mouth { position:absolute; left:50%; bottom:24%; width:20vw; height:10vw;
-    transform:translateX(-50%); border-bottom:1.6vw solid #1a1a1a;
-    border-radius:0 0 20vw 20vw; }
-  .face.listening { animation: pulse 1s ease-in-out infinite; }
-  .face.thinking .eye { height:2vw; top:44%; }
-  .face.speaking .mouth { height:5vw; border:1.6vw solid #1a1a1a; border-radius:50%; }
-  .state { margin-top:4vh; font-size:6.5vw; opacity:.75; text-transform:capitalize; }
+    font-weight:600; padding:14px; text-align:center; white-space:pre-line; }
+  .face { border-radius:50%; background:#ffd94d; position:relative; flex:none;
+    animation:breathe 3.2s ease-in-out infinite; }
+  .eye { position:absolute; top:38%; border-radius:50%; background:#1a1a1a; }
+  .mouth { position:absolute; left:50%; transform:translateX(-50%);
+    border-bottom-style:solid; border-color:#1a1a1a; }
+  .face.listening { animation:pulse 1s ease-in-out infinite; }
+  .face.thinking .eye { height:4% !important; top:44%; }
+  .face.speaking .mouth { border-style:solid; border-radius:50%; }
+  .state { margin-top:5%; opacity:.75; text-transform:capitalize; }
   @keyframes breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.035)} }
   @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.09)} }
 </style>
 </head>
 <body>
-<div id="stage"></div>
+<div id="frame"></div>
 <script>
-const stage = document.getElementById('stage');
-let current = '', timerEnd = 0, timerLabel = '';
-
-function esc(s){ const d=document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
-
-function renderClock(){
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2,'0'), mm = String(now.getMinutes()).padStart(2,'0');
-  stage.innerHTML = `<div class="clock">${hh}:${mm}</div><div class="date">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div>`;
+const frame = document.getElementById('frame');
+let W = 480, H = 320;
+function fit() {
+  // Chromium on this panel sometimes reports a bogus innerHeight at load
+  // (seen: 500x92 on a 480x320 output). Cross-check with screen.* and keep
+  // re-fitting on an interval so a bad first measurement self-heals.
+  const vw = Math.max(window.innerWidth, screen.width || 0);
+  const vh = Math.max(window.innerHeight, screen.height || 0);
+  const s = Math.min(vw / W, vh / H);
+  frame.style.transform = `scale(${s})`;
 }
-function render(c){
+window.addEventListener('resize', fit);
+setInterval(fit, 1000);
+
+let current = '', timerEnd = 0, timerLabel = '';
+function esc(s){ const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+function fitText(el, start) {
+  // Fit against the FRAME, not the element: the element grows with its
+  // content, so element-only checks miss vertical overflow. And use a 2px
+  // tolerance: line-height rounding (1.12 x size x lines) otherwise leaves
+  // scrollHeight permanently 1px over and shrinks the text to the floor.
+  // Both failure modes verified on the Pi, 2026-12-12.
+  let size = start;
+  el.style.fontSize = size + 'px';
+  const maxW = W - 40 + 2, maxH = H - 32 + 2;
+  while ((el.scrollWidth > maxW || el.scrollHeight > maxH) && size > 13) {
+    size -= 2; el.style.fontSize = size + 'px';
+  }
+}
+function wrapText(t) {
+  if (t.includes('\n')) return t;
+  const maxChars = Math.max(10, Math.round(16 * W / H * 0.66));
+  const words = t.split(/\s+/); const lines = []; let line = '';
+  for (const w of words) {
+    if ((line + ' ' + w).trim().length > maxChars && line) { lines.push(line); line = w; }
+    else line = (line + ' ' + w).trim();
+  }
+  if (line) lines.push(line);
+  return lines.join('\n');
+}
+function bigText(text) {
+  frame.innerHTML = `<div class="fill"><div class="big">${esc(wrapText(text))}</div></div>`;
+  fitText(frame.querySelector('.big'), Math.round(H * 0.30));
+}
+function renderClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
+  frame.innerHTML = `<div class="fill"><div class="clock" style="font-size:${Math.round(H*0.37)}px">${hh}:${mm}</div>` +
+    `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
+}
+function render(c) {
   if (c.type === 'clock') { renderClock(); return; }
-  if (c.type === 'text') { stage.innerHTML = `<div class="big">${esc(c.text)}</div>`; return; }
-  if (c.type === 'image') { stage.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; return; }
-  if (c.type === 'page') { stage.innerHTML = `<iframe class="full" src="${esc(c.src)}"></iframe>`; return; }
+  if (c.type === 'text') { bigText(c.text || ''); return; }
+  if (c.type === 'image') { frame.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; return; }
+  if (c.type === 'page') { frame.innerHTML = `<iframe class="full" src="${esc(c.src)}"></iframe>`; return; }
   if (c.type === 'split') {
-    stage.innerHTML = `<div class="splitwrap"><img src="${esc(c.src)}" alt=""><div class="side">${esc(c.text)}</div></div>`; return;
+    frame.innerHTML = `<div class="splitwrap"><img src="${esc(c.src)}" alt=""><div class="side" style="font-size:${Math.round(H*0.09)}px">${esc(c.text)}</div></div>`; return;
   }
   if (c.type === 'avatar') {
-    const state = c.state || 'idle';
-    stage.innerHTML = `<div class="face ${esc(state)}"><div class="eye l"></div><div class="eye r"></div><div class="mouth"></div></div><div class="state">${esc(state)}</div>`; return;
+    const state = c.state || c.text || 'idle';
+    const d = Math.round(H * 0.52), ew = Math.round(d * 0.13), eh = Math.round(d * 0.18),
+          mw = Math.round(d * 0.38), mh = Math.round(d * 0.2), bw = Math.max(3, Math.round(d * 0.035));
+    frame.innerHTML = `<div class="fill"><div class="face ${esc(state)}" style="width:${d}px;height:${d}px">` +
+      `<div class="eye l" style="width:${ew}px;height:${eh}px;left:29%"></div>` +
+      `<div class="eye r" style="width:${ew}px;height:${eh}px;right:29%"></div>` +
+      `<div class="mouth" style="width:${mw}px;height:${mh}px;bottom:23%;border-bottom-width:${bw}px;border-radius:0 0 ${mw}px ${mw}px"></div></div>` +
+      `<div class="state" style="font-size:${Math.round(H*0.08)}px">${esc(state)}</div></div>`; return;
   }
   if (c.type === 'timer') {
-    const left = Math.max(0, Math.round((timerEnd - Date.now())/1000));
-    const m = Math.floor(left/60), s = String(left%60).padStart(2,'0');
-    stage.innerHTML = `<div class="clock">${m}:${s}</div><div class="date">${esc(timerLabel)}</div>`;
-    return;
+    const left = Math.max(0, Math.round((timerEnd - Date.now()) / 1000));
+    const m = Math.floor(left / 60), s = String(left % 60).padStart(2, '0');
+    frame.innerHTML = `<div class="fill"><div class="timer" style="font-size:${Math.round(H*0.37)}px">${m}:${s}</div>` +
+      `<div class="label" style="font-size:${Math.round(H*0.09)}px">${esc(timerLabel)}</div></div>`; return;
   }
   renderClock();
 }
-async function poll(){
+async function poll() {
   try {
     const res = await fetch('content.json?t=' + Date.now());
     const c = await res.json();
@@ -80,10 +132,21 @@ async function poll(){
     } else if (c.type === 'timer' || c.type === 'clock') {
       render(c);
     }
-  } catch(e) { /* server not up yet */ }
+  } catch (e) { /* server not up yet */ }
 }
-setInterval(poll, 1000);
-poll();
+(async () => {
+  try {
+    const cfg = await (await fetch('config.json?t=' + Date.now())).json();
+    if (cfg.canvas) { W = cfg.canvas[0]; H = cfg.canvas[1]; }
+  } catch (e) { /* defaults stay */ }
+  frame.style.width = W + 'px'; frame.style.height = H + 'px';
+  fit();
+  fetch('beacon?iw=' + window.innerWidth + '&ih=' + window.innerHeight +
+        '&sw=' + screen.width + '&sh=' + screen.height +
+        '&cw=' + W + '&ch=' + H).catch(() => {});
+  setInterval(poll, 1000);
+  poll();
+})();
 </script>
 </body>
 </html>
