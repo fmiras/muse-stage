@@ -60,12 +60,12 @@ function renderClock() {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
   frame.innerHTML = `<div class="fill"><div class="clock" style="font-size:${Math.round(H*0.37)}px">${hh}:${mm}</div>` +
-    `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString('es-AR', {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
+    `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString('en-US', {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
 }
-const WX_LABELS = {0:'Despejado',1:'Casi despejado',2:'Parc. nublado',3:'Nublado',45:'Niebla',48:'Niebla',
-  51:'Llovizna',53:'Llovizna',55:'Llovizna',61:'Lluvia',63:'Lluvia',65:'Lluvia',66:'Lluvia helada',67:'Lluvia helada',
-  71:'Nieve',73:'Nieve',75:'Nieve',77:'Nieve',80:'Chaparrones',81:'Chaparrones',82:'Chaparrones',
-  95:'Tormenta',96:'Tormenta',99:'Tormenta'};
+const WX_LABELS = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fog',48:'Fog',
+  51:'Drizzle',53:'Drizzle',55:'Drizzle',61:'Rain',63:'Rain',65:'Rain',66:'Freezing rain',67:'Freezing rain',
+  71:'Snow',73:'Snow',75:'Snow',77:'Snow',80:'Showers',81:'Showers',82:'Showers',
+  95:'Thunderstorm',96:'Thunderstorm',99:'Thunderstorm'};
 const dashData = { btc: '--', eth: '--', wxT: '--', wxL: '' };
 let dashTimer = null;
 function fmtUSD(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
@@ -98,12 +98,12 @@ function renderDash(c) {
   const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
   frame.innerHTML = `<div class="fill">` +
     `<div class="clock" style="font-size:${Math.round(H*0.30)}px">${hh}:${mm}</div>` +
-    `<div class="date" style="font-size:${Math.round(H*0.075)}px;margin-top:2px">${now.toLocaleDateString('es-AR', {weekday:'long', day:'numeric', month:'long'})}</div>` +
+    `<div class="date" style="font-size:${Math.round(H*0.075)}px;margin-top:2px">${now.toLocaleDateString('en-US', {weekday:'long', day:'numeric', month:'long'})}</div>` +
     (c.text ? `<div class="label" style="font-size:${Math.round(H*0.07)}px">${esc(c.text)}</div>` : '') +
     `<div class="stats">` +
     `<div class="stat"><div class="lab">BTC</div><div class="val" id="d-btc">${dashData.btc}</div><div class="sub">USD</div></div>` +
     `<div class="stat"><div class="lab">ETH</div><div class="val" id="d-eth">${dashData.eth}</div><div class="sub">USD</div></div>` +
-    `<div class="stat"><div class="lab">CLIMA</div><div class="val" id="d-wx">${dashData.wxT}</div><div class="sub" id="d-wxl">${dashData.wxL}</div></div>` +
+    `<div class="stat"><div class="lab">WEATHER</div><div class="val" id="d-wx">${dashData.wxT}</div><div class="sub" id="d-wxl">${dashData.wxL}</div></div>` +
     `</div></div>`;
   if (!dashTimer) { dashFetch(); dashTimer = setInterval(dashFetch, 60000); }
 }
@@ -150,8 +150,8 @@ async function poll() {
 }
 async function boot() {
   // Keep Chromium's translate bubble off the panel (the stage mixes Spanish
-  // labels into an English-locale browser) and date strings in es-AR.
-  document.documentElement.lang = 'es';
+  // labels) and pin date strings to en-US.
+  document.documentElement.lang = 'en';
   if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
     const m = document.createElement('meta');
     m.name = 'google'; m.content = 'notranslate';

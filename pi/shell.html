@@ -11,12 +11,13 @@
 <body>
 <script>
   // Thin shell that lives on the Pi and (almost) never changes.
-  // The renderer (stage.js) is hosted online: updating the UI means
-  // redeploying that one file, never touching the Pi again.
+  // The renderer (stage.js) is hosted online (canonical copy, deployed
+  // from the repo) and mirrored locally: a cron pulls the hosted file
+  // every 5 minutes, and hot fixes can be pushed straight to the local
+  // copy in seconds. This shell loads the local copy first and falls
+  // back to the hosted URL only if the local one is missing.
   // Content stays local: content.json on this same origin, written by
-  // display.show, so nothing shown on the panel is exposed to the internet
-  // and the clock/content keep working if the hosted file is unreachable
-  // (falls back to the local stage.js copy shipped with the shell).
+  // display.show, so nothing shown on the panel is exposed to the internet.
   const STAGE_JS_URL = 'https://muse-stage-fefohq.vercel.app/stage.js';
   function boot() {
     window.MuseStage.start({ contentUrl: 'content.json', configUrl: 'config.json' });
@@ -26,16 +27,22 @@
     s.src = src; s.onload = onload; s.onerror = onerror;
     document.body.appendChild(s);
   }
-  if (STAGE_JS_URL) {
-    let done = false;
-    const fallback = () => { if (!done) { done = true; load('stage.js', boot, () => {}); } };
-    setTimeout(fallback, 4000);
-    load(STAGE_JS_URL + '?t=' + Date.now(),
-         () => { if (!done) { done = true; boot(); } },
-         fallback);
-  } else {
-    load('stage.js', boot, () => {});
-  }
+  // Local copy first: a cron on the Pi pulls the hosted renderer every
+  // 5 minutes, and Fred can hot-push a new local copy in seconds, so UI
+  // changes land immediately without waiting for a deploy. The hosted
+  // URL is only a fallback if the local file is missing or hangs.
+  let done = false;
+  const useHosted = () => {
+    if (!done && STAGE_JS_URL) {
+      load(STAGE_JS_URL + '?t=' + Date.now(),
+           () => { if (!done) { done = true; boot(); } },
+           () => {});
+    }
+  };
+  setTimeout(useHosted, 2500);
+  load('stage.js',
+       () => { if (!done) { done = true; boot(); } },
+       useHosted);
 </script>
 </body>
 </html>
