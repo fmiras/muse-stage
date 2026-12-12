@@ -60,7 +60,7 @@ function renderClock() {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
   frame.innerHTML = `<div class="fill"><div class="clock" style="font-size:${Math.round(H*0.37)}px">${hh}:${mm}</div>` +
-    `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
+    `<div class="date" style="font-size:${Math.round(H*0.085)}px">${now.toLocaleDateString('es-AR', {weekday:'long', day:'numeric', month:'long'})}</div></div>`;
 }
 const WX_LABELS = {0:'Despejado',1:'Casi despejado',2:'Parc. nublado',3:'Nublado',45:'Niebla',48:'Niebla',
   51:'Llovizna',53:'Llovizna',55:'Llovizna',61:'Lluvia',63:'Lluvia',65:'Lluvia',66:'Lluvia helada',67:'Lluvia helada',
@@ -98,7 +98,7 @@ function renderDash(c) {
   const hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
   frame.innerHTML = `<div class="fill">` +
     `<div class="clock" style="font-size:${Math.round(H*0.30)}px">${hh}:${mm}</div>` +
-    `<div class="date" style="font-size:${Math.round(H*0.075)}px;margin-top:2px">${now.toLocaleDateString([], {weekday:'long', day:'numeric', month:'long'})}</div>` +
+    `<div class="date" style="font-size:${Math.round(H*0.075)}px;margin-top:2px">${now.toLocaleDateString('es-AR', {weekday:'long', day:'numeric', month:'long'})}</div>` +
     (c.text ? `<div class="label" style="font-size:${Math.round(H*0.07)}px">${esc(c.text)}</div>` : '') +
     `<div class="stats">` +
     `<div class="stat"><div class="lab">BTC</div><div class="val" id="d-btc">${dashData.btc}</div><div class="sub">USD</div></div>` +
@@ -149,6 +149,15 @@ async function poll() {
   } catch (e) { /* server not up yet */ }
 }
 async function boot() {
+  // Keep Chromium's translate bubble off the panel (the stage mixes Spanish
+  // labels into an English-locale browser) and date strings in es-AR.
+  document.documentElement.lang = 'es';
+  if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
+    const m = document.createElement('meta');
+    m.name = 'google'; m.content = 'notranslate';
+    document.head.appendChild(m);
+  }
+  document.body.classList.add('notranslate');
   try {
     const cfg = CONFIG_URL ? await (await fetch(CONFIG_URL + (CONFIG_URL.includes('?')?'&':'?') + 't=' + Date.now())).json() : {};
     if (cfg.canvas) { W = cfg.canvas[0]; H = cfg.canvas[1]; }
